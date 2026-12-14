@@ -104,7 +104,7 @@ class ConversationBubble extends StatelessWidget {
     final plainResponse =
         usesIosWorkspace && !isUser && !ccbWorkspaceBackgroundEnabled(context);
     final bubbleColor = isUser
-        ? colorScheme.primaryContainer
+        ? (usesIosWorkspace ? colorScheme.primary : colorScheme.primaryContainer)
         : plainResponse
         ? colorScheme.surface
         : colorScheme.surfaceContainerLow;
@@ -120,7 +120,9 @@ class ConversationBubble extends StatelessWidget {
         ? null
         : item.state;
     final metadataColor = isUser
-        ? colorScheme.onPrimaryContainer.withValues(alpha: 0.72)
+        ? (usesIosWorkspace
+            ? colorScheme.onPrimary.withValues(alpha: 0.78)
+            : colorScheme.onPrimaryContainer.withValues(alpha: 0.72))
         : colorScheme.onSurfaceVariant;
     final attachmentList = item.attachments.isEmpty
         ? null

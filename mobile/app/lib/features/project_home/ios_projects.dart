@@ -130,7 +130,7 @@ class IosProjectRow extends StatelessWidget {
     final local = MaterialLocalizations.of(context);
     final health = project.health.trim();
     return CupertinoButton(
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
       onPressed: onOpen,
       child: Row(
         children: [
