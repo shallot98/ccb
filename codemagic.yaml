@@ -124,6 +124,7 @@ workflows:
           sw_vers
           flutter --version
 
+      # golden 像素测试是平台相关的（Linux/macOS 字体渲染不同），只做本机视觉自检，不进 CI
       - name: 拉依赖并跑 widget 测试
         working_directory: mobile/app
         script: |
@@ -142,7 +143,6 @@ workflows:
             test/conversation_bubble_test.dart \
             test/ios_workspace_test.dart \
             test/ios_native_turn_body_test.dart \
-            test/ios_visual_goldens_test.dart \
             test/ui_request_card_test.dart \
             test/project_home_multi_host_aggregation_test.dart
 
