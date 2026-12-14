@@ -1,8 +1,8 @@
 name: CCB Mobile iOS redesign build and release
 
+# Manual fallback only: codemagic.yaml is the primary iOS packaging channel.
+# Pushes must not republish the pinned tag of the last GHA release.
 on:
-  push:
-    branches: [ccb-ios16/redesign-20261214]
   workflow_dispatch:
 
 permissions:
