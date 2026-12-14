@@ -92,6 +92,7 @@ void main() {
               onQueue: () {},
               onSendEscape: () {},
               onUiResponse: (_) async {},
+              onAskAnswer: null,
             ),
           ),
         ),

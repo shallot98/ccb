@@ -61,21 +61,24 @@ class _UiRequestCardState extends State<UiRequestCard> {
     });
     try {
       await widget.onSubmit(value);
-      if (mounted)
+      if (mounted) {
         setState(() {
           _submitted = true;
         });
+      }
     } catch (_) {
       // A lost acknowledgement is not safe to replay. Wait for a fresh prompt.
-      if (mounted)
+      if (mounted) {
         setState(() {
           _failed = true;
         });
+      }
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _sending = false;
         });
+      }
     }
   }
 

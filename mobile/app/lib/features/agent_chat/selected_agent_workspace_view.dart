@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show HitTestBehavior, ScrollDirection;
 import '../../l10n/ccb_mobile_localizations.dart';
 import '../../models/ccb_conversation_item.dart';
 import '../../models/ccb_project_view.dart';
+import '../../native_session/native_session.dart';
 import '../../repository/mobile_ccb_repository.dart';
 import 'agent_message_composer.dart';
 import 'conversation_timeline.dart';
@@ -63,6 +64,7 @@ class SelectedAgentWorkspaceView extends StatelessWidget {
     required this.onQueue,
     required this.onSendEscape,
     required this.onUiResponse,
+    required this.onAskAnswer,
     this.expandedItemKeyBuilder,
     this.sendEnabled = true,
     this.sendDisabledReason,
@@ -98,6 +100,11 @@ class SelectedAgentWorkspaceView extends StatelessWidget {
   final VoidCallback onQueue;
   final VoidCallback onSendEscape;
   final Future<void> Function(String value) onUiResponse;
+  final Future<void> Function(
+    NativeSessionBlock call,
+    int optionIndex,
+    String? customText,
+  )? onAskAnswer;
   final GlobalKey Function(String itemId)? expandedItemKeyBuilder;
   final bool sendEnabled;
   final String? sendDisabledReason;
@@ -161,6 +168,7 @@ class SelectedAgentWorkspaceView extends StatelessWidget {
                         onDownloadAttachment: onDownloadAttachment,
                         onOpenAttachment: onOpenAttachment,
                         expandedItemKeyBuilder: expandedItemKeyBuilder,
+                        onAskAnswer: onAskAnswer,
                       ),
                     ),
                   ),

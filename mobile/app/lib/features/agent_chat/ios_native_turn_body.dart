@@ -8,7 +8,7 @@ import '../../native_session/native_session.dart';
 /// Orca: every reasoning block, tool call and assistant text block is a row in
 /// native order. Tool rows collapse to "icon + verb + target" and expand to
 /// the full input and output. Android keeps [NativeTurnBody].
-class IosNativeTurnBody extends StatelessWidget {
+class IosNativeTurnBody extends StatefulWidget {
   const IosNativeTurnBody({
     super.key,
     required this.turn,
@@ -16,6 +16,7 @@ class IosNativeTurnBody extends StatelessWidget {
     this.labels = const NativeTurnLabels(),
     this.contentLoader,
     this.previewText = '',
+    this.onAskAnswer,
   });
 
   final NativeSessionTurn turn;
@@ -24,8 +25,54 @@ class IosNativeTurnBody extends StatelessWidget {
   final Future<NativeContentPage> Function(String cursor)? contentLoader;
   final String previewText;
 
+  /// Answers a pending interactive question tool. The callback receives the
+  /// option index inside the picker (0-based, the trailing free-text entry
+  /// excluded) or the free text for the picker's "type something else" row.
+  final Future<void> Function(
+    NativeSessionBlock call,
+    int optionIndex,
+    String? customText,
+  )? onAskAnswer;
+
+  @override
+  State<IosNativeTurnBody> createState() => _IosNativeTurnBodyState();
+}
+
+/// Expansion state lives outside the widget tree: timeline items are remounted
+/// by polling refreshes, keyed-subtree moves and scroll disposal, and none of
+/// those may collapse a row the user opened. Keys are content-stable per turn.
+final Map<String, Set<String>> _iosTurnRowExpansionCache =
+    <String, Set<String>>{};
+
+@visibleForTesting
+void iosClearTurnRowExpansionCache() {
+  _iosTurnRowExpansionCache.clear();
+}
+
+String _iosTurnExpansionCacheKey(NativeSessionTurn turn) =>
+    '${turn.sessionId}/${turn.turnId}';
+
+class _IosNativeTurnBodyState extends State<IosNativeTurnBody> {
+  String get _cacheKey => _iosTurnExpansionCacheKey(widget.turn);
+
+  Set<String> get _expanded =>
+      _iosTurnRowExpansionCache.putIfAbsent(_cacheKey, () => <String>{});
+
+  void _toggleRow(String rowKey) {
+    setState(() {
+      final rows = _expanded;
+      if (!rows.remove(rowKey)) {
+        rows.add(rowKey);
+      }
+    });
+  }
+
+  bool _rowExpanded(String rowKey) => _expanded.contains(rowKey);
+
   @override
   Widget build(BuildContext context) {
+    final turn = widget.turn;
+    final textBuilder = widget.textBuilder;
     final chinese = Localizations.localeOf(context).languageCode == 'zh';
     final rows = iosTurnRows(turn, chinese: chinese);
     final answer = turn.answerText;
@@ -41,55 +88,76 @@ class IosNativeTurnBody extends StatelessWidget {
         Semantics(
           liveRegion: true,
           child: Text(
-            labels.status(status),
+            widget.labels.status(status),
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: attention ? Theme.of(context).colorScheme.error : null,
             ),
           ),
         ),
         if (turn.inlineWindow)
-          Text(labels.latestWindow)
+          Text(widget.labels.latestWindow)
         else if (turn.readCursor != null) ...[
-          Text(labels.preview),
-          if (answer.isEmpty && previewText.isNotEmpty)
-            SelectionArea(child: textBuilder(context, previewText)),
+          Text(widget.labels.preview),
+          if (answer.isEmpty && widget.previewText.isNotEmpty)
+            SelectionArea(child: textBuilder(context, widget.previewText)),
         ],
         if (turn.readCursor != null)
           TextButton(
             key: const ValueKey('native-read-original'),
-            onPressed: contentLoader == null
+            onPressed: widget.contentLoader == null
                 ? null
                 : () => showNativeOriginalReader(
                     context,
                     cursor: turn.readCursor!,
-                    loader: contentLoader!,
-                    labels: labels,
+                    loader: widget.contentLoader!,
+                    labels: widget.labels,
                     textBuilder: textBuilder,
                   ),
-            child: Text(labels.readOriginal),
+            child: Text(widget.labels.readOriginal),
           ),
-        for (final row in rows) row.build(context, textBuilder),
+        for (final row in rows)
+          row.build(
+            context,
+            textBuilder,
+            expanded: _rowExpanded(row.rowKey),
+            onToggle: () => _toggleRow(row.rowKey),
+            onAskAnswer: widget.onAskAnswer,
+            turnStatus: status,
+          ),
         if (rows.isEmpty &&
             answer.isEmpty &&
             turn.readCursor == null &&
             status != NativeSessionStatus.running)
-          Text(labels.noAnswer),
+          Text(widget.labels.noAnswer),
       ],
     );
   }
 }
 
 abstract class IosTurnRow {
-  const IosTurnRow();
+  const IosTurnRow(this.rowKey);
+
+  /// Content-stable identity used for expansion persistence. Tool rows key on
+  /// their call id so a refresh reordering entries never collapses them.
+  final String rowKey;
 
   Widget build(
     BuildContext context,
-    Widget Function(BuildContext, String) textBuilder,
-  );
+    Widget Function(BuildContext, String) textBuilder, {
+    bool expanded = false,
+    VoidCallback? onToggle,
+    Future<void> Function(
+      NativeSessionBlock call,
+      int optionIndex,
+      String? customText,
+    )?
+    onAskAnswer,
+    NativeSessionStatus turnStatus = NativeSessionStatus.unknown,
+  });
 }
 
 class IosTextRow extends IosTurnRow {
-  const IosTextRow(this.index, this.text);
+  const IosTextRow(this.index, this.text) : super('text-$index');
 
   final int index;
   final String text;
@@ -97,8 +165,17 @@ class IosTextRow extends IosTurnRow {
   @override
   Widget build(
     BuildContext context,
-    Widget Function(BuildContext, String) textBuilder,
-  ) {
+    Widget Function(BuildContext, String) textBuilder, {
+    bool expanded = false,
+    VoidCallback? onToggle,
+    Future<void> Function(
+      NativeSessionBlock call,
+      int optionIndex,
+      String? customText,
+    )?
+    onAskAnswer,
+    NativeSessionStatus turnStatus = NativeSessionStatus.unknown,
+  }) {
     return Padding(
       key: ValueKey('ios-turn-text-$index'),
       padding: const EdgeInsets.only(top: 6, bottom: 2),
@@ -108,7 +185,8 @@ class IosTextRow extends IosTurnRow {
 }
 
 class IosReasoningRow extends IosTurnRow {
-  const IosReasoningRow(this.index, this.text, this.live, this.labels);
+  IosReasoningRow(this.index, this.text, this.live, this.labels)
+    : super('reasoning-$index-${text.hashCode}');
 
   final int index;
   final String text;
@@ -118,20 +196,34 @@ class IosReasoningRow extends IosTurnRow {
   @override
   Widget build(
     BuildContext context,
-    Widget Function(BuildContext, String) textBuilder,
-  ) {
+    Widget Function(BuildContext, String) textBuilder, {
+    bool expanded = false,
+    VoidCallback? onToggle,
+    Future<void> Function(
+      NativeSessionBlock call,
+      int optionIndex,
+      String? customText,
+    )?
+    onAskAnswer,
+    NativeSessionStatus turnStatus = NativeSessionStatus.unknown,
+  }) {
     return IosDisclosureRow(
       key: ValueKey('ios-turn-reasoning-$index'),
       icon: Icons.psychology_outlined,
       label: live ? labels.thinking : labels.thought,
       dimmedLabel: true,
       detail: text.trim().isEmpty ? null : text,
+      expanded: expanded,
+      onToggle: onToggle,
     );
   }
 }
 
 class IosToolCallRow extends IosTurnRow {
-  const IosToolCallRow(this.index, this.call, this.result, this.labels);
+  IosToolCallRow(this.index, this.call, this.result, this.labels)
+    : super(
+        'tool-${(call.callId == null || call.callId!.isEmpty) ? index : call.callId}',
+      );
 
   final int index;
   final NativeSessionBlock call;
@@ -141,8 +233,37 @@ class IosToolCallRow extends IosTurnRow {
   @override
   Widget build(
     BuildContext context,
-    Widget Function(BuildContext, String) textBuilder,
-  ) {
+    Widget Function(BuildContext, String) textBuilder, {
+    bool expanded = false,
+    VoidCallback? onToggle,
+    Future<void> Function(
+      NativeSessionBlock call,
+      int optionIndex,
+      String? customText,
+    )?
+    onAskAnswer,
+    NativeSessionStatus turnStatus = NativeSessionStatus.unknown,
+  }) {
+    final question = iosParseQuestionCall(call);
+    if (question != null) {
+      return Padding(
+        key: ValueKey('ios-turn-ask-$index'),
+        padding: const EdgeInsets.only(top: 6, bottom: 2),
+        child: IosAskCard(
+          question: question,
+          answerText: result?.text,
+          interactive:
+              result == null &&
+              turnStatus == NativeSessionStatus.running &&
+              onAskAnswer != null,
+          onAnswer:
+              result == null && onAskAnswer != null
+                  ? (optionIndex, customText) =>
+                      onAskAnswer(call, optionIndex, customText)
+                  : null,
+        ),
+      );
+    }
     final presentation = iosToolPresentation(call, labels);
     final input = iosToolInputText(call);
     final output = result?.text;
@@ -164,12 +285,17 @@ class IosToolCallRow extends IosTurnRow {
               outputIsError: error,
             )
           : null,
+      expanded: expanded,
+      onToggle: onToggle,
     );
   }
 }
 
 class IosOrphanResultRow extends IosTurnRow {
-  const IosOrphanResultRow(this.index, this.result, this.labels);
+  IosOrphanResultRow(this.index, this.result, this.labels)
+    : super(
+        'result-${(result.callId == null || result.callId!.isEmpty) ? index : result.callId}',
+      );
 
   final int index;
   final NativeSessionBlock result;
@@ -178,8 +304,17 @@ class IosOrphanResultRow extends IosTurnRow {
   @override
   Widget build(
     BuildContext context,
-    Widget Function(BuildContext, String) textBuilder,
-  ) {
+    Widget Function(BuildContext, String) textBuilder, {
+    bool expanded = false,
+    VoidCallback? onToggle,
+    Future<void> Function(
+      NativeSessionBlock call,
+      int optionIndex,
+      String? customText,
+    )?
+    onAskAnswer,
+    NativeSessionStatus turnStatus = NativeSessionStatus.unknown,
+  }) {
     final error = result.isError == true;
     final name = (result.name ?? '').trim();
     return IosDisclosureRow(
@@ -188,6 +323,428 @@ class IosOrphanResultRow extends IosTurnRow {
       label: name.isEmpty ? labels.result : '$name ${labels.result}',
       failed: error,
       detail: result.text,
+      expanded: expanded,
+      onToggle: onToggle,
+    );
+  }
+}
+
+
+
+/// Keystroke bytes that answer a single-select interactive picker in a
+/// terminal TUI: arrow-down navigation from the first row, Enter to confirm,
+/// then (for the free-text row) the typed answer followed by Enter. Sent as
+/// one stream so ordering is preserved inside the pane input queue.
+List<int> iosAskPickerKeyBytes({
+  required int pickerRowIndex,
+  String? customText,
+}) {
+  const down = [0x1b, 0x5b, 0x42];
+  const enter = 0x0d;
+  final bytes = <int>[];
+  for (var i = 0; i < pickerRowIndex; i++) {
+    bytes.addAll(down);
+  }
+  bytes.add(enter);
+  final text = customText ?? '';
+  if (text.isNotEmpty) {
+    bytes.addAll(utf8.encode(text));
+    bytes.add(enter);
+  }
+  return bytes;
+}
+
+/// Parsed content of one interactive question tool call
+/// (AskUserQuestion and equivalents). Both the structured `questions` array
+/// and the flat single-question shape are recognized.
+class IosAskQuestion {
+  const IosAskQuestion({
+    required this.question,
+    this.header = '',
+    this.multiSelect = false,
+    this.options = const [],
+  });
+
+  final String question;
+  final String header;
+  final bool multiSelect;
+  final List<IosAskOption> options;
+}
+
+class IosAskOption {
+  const IosAskOption({required this.label, this.description = ''});
+
+  final String label;
+  final String description;
+}
+
+IosAskQuestion? iosParseQuestionCall(NativeSessionBlock call) {
+  final name = (call.name ?? '').trim();
+  if (!iosLooksLikeQuestionTool(name)) {
+    return null;
+  }
+  final input = _inputMap(call.input);
+  if (input == null) {
+    final flat = call.input is String ? (call.input as String).trim() : '';
+    if (flat.isEmpty) {
+      return null;
+    }
+    return IosAskQuestion(question: flat);
+  }
+  final questionsRaw = input['questions'];
+  if (questionsRaw is List) {
+    final parsed = <IosAskQuestion>[];
+    for (final item in questionsRaw) {
+      if (item is! Map) {
+        continue;
+      }
+      final map = {for (final e in item.entries) e.key.toString(): e.value};
+      final question = _stringValue(map['question']) ?? '';
+      if (question.isEmpty) {
+        continue;
+      }
+      parsed.add(
+        IosAskQuestion(
+          question: question,
+          header: _stringValue(map['header']) ?? '',
+          multiSelect: map['multiSelect'] == true,
+          options: _parseAskOptions(map['options']),
+        ),
+      );
+    }
+    if (parsed.length == 1) {
+      return parsed.first;
+    }
+    if (parsed.length > 1) {
+      // Multi-question pickers cannot be answered with a single keystroke
+      // sequence, so they collapse into one read-only composite card.
+      return IosAskQuestion(
+        question: parsed.map((q) => q.question).join('\n'),
+        header: parsed.first.header,
+        multiSelect: true,
+        options: const [],
+      );
+    }
+    return null;
+  }
+  final question =
+      _firstString(input, const ['question', 'text', 'title', 'prompt', 'message']) ??
+      '';
+  if (question.isEmpty) {
+    return null;
+  }
+  return IosAskQuestion(
+    question: question,
+    header: _stringValue(input['header']) ?? '',
+    multiSelect: input['multiSelect'] == true,
+    options: _parseAskOptions(input['options']),
+  );
+}
+
+List<IosAskOption> _parseAskOptions(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  final options = <IosAskOption>[];
+  for (final item in raw) {
+    if (item is String && item.trim().isNotEmpty) {
+      options.add(IosAskOption(label: item.trim()));
+      continue;
+    }
+    if (item is! Map) {
+      continue;
+    }
+    final map = {for (final e in item.entries) e.key.toString(): e.value};
+    final label = _stringValue(map['label']) ?? _stringValue(map['title']) ?? '';
+    if (label.isEmpty) {
+      continue;
+    }
+    options.add(
+      IosAskOption(
+        label: label,
+        description: _stringValue(map['description']) ?? '',
+      ),
+    );
+  }
+  return options;
+}
+
+/// Interactive question card inside the work log. Options are tappable while
+/// the picker is live; once answered the chosen text renders read-only.
+class IosAskCard extends StatefulWidget {
+  const IosAskCard({
+    required this.question,
+    required this.answerText,
+    required this.interactive,
+    this.onAnswer,
+    super.key,
+  });
+
+  final IosAskQuestion question;
+  final String? answerText;
+  final bool interactive;
+  final Future<void> Function(int optionIndex, String? customText)? onAnswer;
+
+  @override
+  State<IosAskCard> createState() => _IosAskCardState();
+}
+
+class _IosAskCardState extends State<IosAskCard> {
+  int? _selected;
+  bool _other = false;
+  bool _sending = false;
+  late final TextEditingController _editor;
+
+  @override
+  void initState() {
+    super.initState();
+    _editor = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
+
+  bool get _answerable =>
+      widget.interactive &&
+      widget.onAnswer != null &&
+      !widget.question.multiSelect &&
+      widget.question.options.isNotEmpty;
+
+  Future<void> _submit() async {
+    if (_sending) return;
+    final customText = _other ? _editor.text.trim() : null;
+    if (_other && (customText == null || customText.isEmpty)) {
+      return;
+    }
+    final index = _selected;
+    if (!_other && index == null) {
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await widget.onAnswer!(_other ? -1 : index!, customText);
+    } catch (_) {
+      // The keystrokes may still have reached the pane; the next poll decides.
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final chinese = Localizations.localeOf(context).languageCode == 'zh';
+    final question = widget.question;
+    final answerText = (widget.answerText ?? '').trim();
+    final rows = <Widget>[
+      Row(
+        children: [
+          Icon(Icons.help_outline, size: 15, color: colorScheme.primary),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              question.header.isNotEmpty
+                  ? question.header
+                  : (chinese ? '提问' : 'Question'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colorScheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Padding(
+        padding: const EdgeInsets.only(left: 24),
+        child: SelectableText(
+          question.question,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    ];
+    if (answerText.isNotEmpty) {
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(left: 24, top: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.check, size: 14, color: colorScheme.primary),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  answerText,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (question.options.isNotEmpty) {
+      rows.add(const SizedBox(height: 4));
+      for (var i = 0; i < question.options.length; i++) {
+        final option = question.options[i];
+        rows.add(_optionRow(context, i, option));
+      }
+      if (_answerable) {
+        rows.add(_otherRow(context, chinese));
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 24, top: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonal(
+                key: const ValueKey('ios-ask-submit'),
+                onPressed: _sending ? null : _submit,
+                child: Text(chinese ? '提交' : 'Submit'),
+              ),
+            ),
+          ),
+        );
+      } else if (!widget.interactive) {
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 24, top: 4),
+            child: Text(
+              question.multiSelect
+                  ? (chinese ? '多选题请在终端中作答' : 'Answer this multi-select in the terminal')
+                  : (chinese ? '该提问已不在等待状态' : 'This question is no longer pending'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: rows,
+        ),
+      ),
+    );
+  }
+
+  Widget _optionRow(BuildContext context, int index, IosAskOption option) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final selected = !_other && _selected == index;
+    final tappable = _answerable && !_sending;
+    return InkWell(
+      key: ValueKey('ios-ask-option-$index'),
+      borderRadius: BorderRadius.circular(6),
+      onTap: tappable ? () => setState(() { _selected = index; _other = false; }) : null,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 24, top: 3, bottom: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                size: 14,
+                color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    option.label,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  if (option.description.isNotEmpty)
+                    Text(
+                      option.description,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontSize: 11,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _otherRow(BuildContext context, bool chinese) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          key: const ValueKey('ios-ask-other'),
+          borderRadius: BorderRadius.circular(6),
+          onTap: _sending
+              ? null
+              : () => setState(() {
+                    _other = true;
+                    _selected = null;
+                  }),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 24, top: 3, bottom: 3),
+            child: Row(
+              children: [
+                Icon(
+                  _other ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 14,
+                  color: _other ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    chinese ? '输入其他内容' : 'Type something else',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_other)
+          Padding(
+            padding: const EdgeInsets.only(left: 24, top: 2),
+            child: TextField(
+              key: const ValueKey('ios-ask-other-editor'),
+              controller: _editor,
+              minLines: 1,
+              maxLines: 3,
+              style: Theme.of(context).textTheme.bodySmall,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: chinese ? '输入你的回答' : 'Your answer',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -442,7 +999,7 @@ String? iosToolInputText(NativeSessionBlock call) {
   return input.toString();
 }
 
-class IosDisclosureRow extends StatefulWidget {
+class IosDisclosureRow extends StatelessWidget {
   const IosDisclosureRow({
     super.key,
     required this.icon,
@@ -453,6 +1010,8 @@ class IosDisclosureRow extends StatefulWidget {
     this.expandable = true,
     this.detail,
     this.detailBuilder,
+    this.expanded = false,
+    this.onToggle,
   });
 
   final IconData icon;
@@ -463,30 +1022,22 @@ class IosDisclosureRow extends StatefulWidget {
   final bool expandable;
   final String? detail;
   final WidgetBuilder? detailBuilder;
-
-  @override
-  State<IosDisclosureRow> createState() => _IosDisclosureRowState();
-}
-
-class _IosDisclosureRowState extends State<IosDisclosureRow> {
-  bool _expanded = false;
+  final bool expanded;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final muted = colorScheme.onSurfaceVariant;
     final canExpand =
-        widget.expandable &&
-        (widget.detail != null || widget.detailBuilder != null);
-    final iconColor = widget.failed ? colorScheme.error : muted;
+        expandable && (detail != null || detailBuilder != null);
+    final iconColor = failed ? colorScheme.error : muted;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         InkWell(
-          onTap: canExpand
-              ? () => setState(() => _expanded = !_expanded)
-              : null,
+          onTap: canExpand ? onToggle : null,
           borderRadius: BorderRadius.circular(6),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
@@ -494,47 +1045,47 @@ class _IosDisclosureRowState extends State<IosDisclosureRow> {
               children: [
                 SizedBox(
                   width: 18,
-                  child: Icon(widget.icon, size: 15, color: iconColor),
+                  child: Icon(icon, size: 15, color: iconColor),
                 ),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    widget.label,
+                    label,
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.fade,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: widget.failed
+                      color: failed
                           ? colorScheme.error
-                          : widget.dimmedLabel
+                          : dimmedLabel
                           ? muted
                           : colorScheme.onSurface,
                     ),
                   ),
                 ),
-                if (widget.target.isNotEmpty) ...[
+                if (target.isNotEmpty) ...[
                   const SizedBox(width: 6),
                   Expanded(
                     flex: 3,
                     child: Text(
-                      widget.target,
+                      target,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: widget.failed ? colorScheme.error : muted,
+                        color: failed ? colorScheme.error : muted,
                       ),
                     ),
                   ),
                 ] else
                   const Spacer(),
-                if (widget.failed) ...[
+                if (failed) ...[
                   const SizedBox(width: 4),
                   Icon(Icons.close, size: 13, color: colorScheme.error),
                 ],
                 if (canExpand)
                   Icon(
-                    _expanded ? Icons.expand_less : Icons.chevron_right,
+                    expanded ? Icons.expand_less : Icons.chevron_right,
                     size: 16,
                     color: muted,
                   ),
@@ -542,12 +1093,12 @@ class _IosDisclosureRowState extends State<IosDisclosureRow> {
             ),
           ),
         ),
-        if (canExpand && _expanded)
+        if (canExpand && expanded)
           Padding(
             padding: const EdgeInsets.only(left: 24, bottom: 6),
             child:
-                widget.detailBuilder?.call(context) ??
-                IosDetailText(text: widget.detail!),
+                detailBuilder?.call(context) ??
+                IosDetailText(text: detail!),
           ),
       ],
     );

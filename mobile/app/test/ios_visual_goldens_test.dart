@@ -279,7 +279,25 @@ void main() {
                   'type': 'tool_call',
                   'name': 'AskUserQuestion',
                   'call_id': 'c3',
-                  'input': {'question': 'Fix the failing test or revert?'},
+                  'input': {
+                    'questions': [
+                      {
+                        'question': 'Fix the failing test or revert?',
+                        'header': 'Decision',
+                        'multiSelect': false,
+                        'options': [
+                          {
+                            'label': 'Fix the test',
+                            'description': 'Update the adapter expectation',
+                          },
+                          {
+                            'label': 'Revert the change',
+                            'description': 'Restore the previous behavior',
+                          },
+                        ],
+                      },
+                    ],
+                  },
                 },
               ],
             },

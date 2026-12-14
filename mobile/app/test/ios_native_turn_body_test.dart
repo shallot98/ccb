@@ -88,6 +88,7 @@ NativeSessionTurn toolsTurn({bool error = false}) => turn([
 ]);
 
 void main() {
+  setUp(iosClearTurnRowExpansionCache);
   testWidgets('tool rows show verb and target lines in native order', (
     tester,
   ) async {
@@ -255,4 +256,210 @@ void main() {
     );
     expect(iosToolInputText(multi), contains('"command"'));
   });
+
+testWidgets('expanded tool row survives rebuild with identical fresh turn', (tester) async {
+  Future<void> pumpTurn(NativeSessionTurn value) async {
+    await tester.pumpWidget(host(value));
+    await tester.pump();
+  }
+
+  await pumpTurn(toolsTurn());
+  await tester.tap(find.text('Read'));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsOneWidget);
+
+  await pumpTurn(toolsTurn());
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsOneWidget);
+});
+
+testWidgets('expanded tool row survives new entries appended mid-turn', (tester) async {
+  final initial = turn([
+    entry('a', [
+      const NativeSessionBlock(
+        type: NativeSessionBlockType.toolCall,
+        name: 'read',
+        callId: 'c1',
+        input: {'path': 'lib/main.dart'},
+      ),
+    ], stopReason: 'tool_use'),
+    entry('r', [
+      const NativeSessionBlock(
+        type: NativeSessionBlockType.toolResult,
+        name: 'read',
+        callId: 'c1',
+        text: 'void main() {}',
+      ),
+    ], role: NativeSessionRole.tool),
+  ], status: NativeSessionStatus.running);
+  final extended = turn([
+    entry('a', [
+      const NativeSessionBlock(
+        type: NativeSessionBlockType.toolCall,
+        name: 'read',
+        callId: 'c1',
+        input: {'path': 'lib/main.dart'},
+      ),
+    ], stopReason: 'tool_use'),
+    entry('r', [
+      const NativeSessionBlock(
+        type: NativeSessionBlockType.toolResult,
+        name: 'read',
+        callId: 'c1',
+        text: 'void main() {}',
+      ),
+    ], role: NativeSessionRole.tool),
+    entry('b', [
+      const NativeSessionBlock(
+        type: NativeSessionBlockType.toolCall,
+        name: 'bash',
+        callId: 'c2',
+        input: {'command': 'flutter test'},
+      ),
+    ], stopReason: 'tool_use'),
+  ], status: NativeSessionStatus.running);
+
+  await tester.pumpWidget(host(initial));
+  await tester.pump();
+  await tester.tap(find.text('Read'));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsOneWidget);
+
+  await tester.pumpWidget(host(extended));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsOneWidget);
+});
+
+
+testWidgets('expansion survives full unmount and remount', (tester) async {
+  await tester.pumpWidget(host(toolsTurn()));
+  await tester.pump();
+  await tester.tap(find.text('Read'));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsOneWidget);
+
+  await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
+  await tester.pumpAndSettle();
+  await tester.pumpWidget(host(toolsTurn()));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsOneWidget);
+});
+
+testWidgets('collapsing and re-expanding persists across remount', (tester) async {
+  await tester.pumpWidget(host(toolsTurn()));
+  await tester.pump();
+  await tester.tap(find.text('Read'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Read'));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsNothing);
+
+  await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
+  await tester.pumpAndSettle();
+  await tester.pumpWidget(host(toolsTurn()));
+  await tester.pumpAndSettle();
+  expect(find.text('void main() {}'), findsNothing);
+});
+
+testWidgets('question tool renders options as an interactive card', (tester) async {
+  NativeSessionTurn askTurn({required bool answered, bool running = true}) => turn([
+    entry('a', [
+      const NativeSessionBlock(
+        type: NativeSessionBlockType.toolCall,
+        name: 'AskUserQuestion',
+        callId: 'ask-1',
+        input: {
+          'questions': [
+            {
+              'question': 'Continue with the review?',
+              'header': 'Review plan',
+              'multiSelect': false,
+              'options': [
+                {'label': 'Yes, continue', 'description': 'Keep the flow'},
+                {'label': 'Skip it', 'description': 'Accept the risk'},
+              ],
+            },
+          ],
+        },
+      ),
+    ], stopReason: 'tool_use'),
+    if (answered)
+      entry('r', [
+        const NativeSessionBlock(
+          type: NativeSessionBlockType.toolResult,
+          callId: 'ask-1',
+          text: 'Yes, continue',
+        ),
+      ], role: NativeSessionRole.tool),
+  ], status: running ? NativeSessionStatus.running : NativeSessionStatus.completed);
+
+  var answeredIndex = -99;
+  String? answeredText;
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en'), Locale('zh')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: IosNativeTurnBody(
+            turn: askTurn(answered: false),
+            textBuilder: (_, v) => Text(v),
+            onAskAnswer: (call, optionIndex, customText) async {
+              answeredIndex = optionIndex;
+              answeredText = customText;
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  expect(find.text('Review plan'), findsOneWidget);
+  expect(find.text('Continue with the review?'), findsOneWidget);
+  expect(find.text('Yes, continue'), findsOneWidget);
+  expect(find.text('Skip it'), findsOneWidget);
+
+  await tester.tap(find.text('Yes, continue'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('ios-ask-submit')));
+  await tester.pumpAndSettle();
+  expect(answeredIndex, 0);
+  expect(answeredText, isNull);
+
+  // answered asks render read-only with the answer text
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en'), Locale('zh')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: IosNativeTurnBody(
+            turn: askTurn(answered: true, running: false),
+            textBuilder: (_, v) => Text(v),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  expect(find.text('Type something else'), findsNothing);
+  expect(find.byKey(const ValueKey('ios-ask-submit')), findsNothing);
+});
+
+testWidgets('other option composes free text answer', (tester) async {
+  final bytes = iosAskPickerKeyBytes(pickerRowIndex: 2, customText: 'do it');
+  // two arrow-downs, enter, utf8 text, enter
+  expect(
+    bytes.sublist(0, 7),
+    [0x1b, 0x5b, 0x42, 0x1b, 0x5b, 0x42, 0x0d],
+  );
+  expect(bytes.last, 0x0d);
+  expect(String.fromCharCodes(bytes.sublist(7, bytes.length - 1)), 'do it');
+
+  final direct = iosAskPickerKeyBytes(pickerRowIndex: 0);
+  expect(direct, [0x0d]);
+});
+
 }

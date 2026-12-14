@@ -36,6 +36,7 @@ class ConversationBubble extends StatelessWidget {
     this.isWorking = false,
     this.contentLoader,
     this.ompRuntime,
+    this.onAskAnswer,
     super.key,
   });
 
@@ -55,6 +56,11 @@ class ConversationBubble extends StatelessWidget {
   final bool isWorking;
   final Future<NativeContentPage> Function(String cursor)? contentLoader;
   final OmpRuntime? ompRuntime;
+  final Future<void> Function(
+    NativeSessionBlock call,
+    int optionIndex,
+    String? customText,
+  )? onAskAnswer;
 
   void _toggleExpanded() {
     onToggleExpanded(item.id);
@@ -82,6 +88,7 @@ class ConversationBubble extends StatelessWidget {
         ConversationBody(
           item: item,
           contentLoader: contentLoader,
+          onAskAnswer: onAskAnswer,
           onOpenArtifactActions: (fileId) {
             final attachment = item.attachments
                 .where((a) => a.fileId == fileId)

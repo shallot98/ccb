@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
 import '../../models/ccb_agent.dart';
 import '../../models/ccb_content_item.dart';
 import '../../models/ccb_conversation_item.dart';
+import '../../native_session/native_session.dart';
 import '../../models/ccb_project_view.dart';
 import '../../models/omp_runtime.dart';
 import '../../models/readable_terminal_history.dart';
@@ -49,6 +50,7 @@ class ConversationTimeline extends StatelessWidget {
     this.bottomRevealPadding = conversationTimelineFollowLatestPadding,
     this.workingItemId,
     this.ompRuntime,
+    this.onAskAnswer,
     super.key,
   });
 
@@ -77,6 +79,11 @@ class ConversationTimeline extends StatelessWidget {
   final GlobalKey Function(String itemId)? expandedItemKeyBuilder;
   final double bottomRevealPadding;
   final String? workingItemId;
+  final Future<void> Function(
+    NativeSessionBlock call,
+    int optionIndex,
+    String? customText,
+  )? onAskAnswer;
 
   @override
   Widget build(BuildContext context) {
@@ -155,6 +162,7 @@ class ConversationTimeline extends StatelessWidget {
                   onToggleExpanded: onToggleExpanded,
                   onDownloadAttachment: onDownloadAttachment,
                   onOpenAttachment: onOpenAttachment,
+                  onAskAnswer: onAskAnswer,
                 ),
               );
             },
@@ -189,6 +197,7 @@ class _ConversationTimelineItem extends StatelessWidget {
     required this.onDownloadAttachment,
     required this.onOpenAttachment,
     this.ompRuntime,
+    this.onAskAnswer,
     super.key,
   });
 
@@ -211,6 +220,11 @@ class _ConversationTimelineItem extends StatelessWidget {
   final ValueChanged<String> onToggleExpanded;
   final ValueChanged<CcbMessageAttachment> onDownloadAttachment;
   final ValueChanged<CcbMessageAttachment> onOpenAttachment;
+  final Future<void> Function(
+    NativeSessionBlock call,
+    int optionIndex,
+    String? customText,
+  )? onAskAnswer;
 
   @override
   Widget build(BuildContext context) {
@@ -298,6 +312,7 @@ class _ConversationTimelineItem extends StatelessWidget {
       onOpenAttachment: onOpenAttachment,
       downloadingAttachmentIds: downloadingAttachmentIds,
       downloadedAttachmentIds: downloadedAttachmentIds,
+      onAskAnswer: onAskAnswer,
     );
   }
 }

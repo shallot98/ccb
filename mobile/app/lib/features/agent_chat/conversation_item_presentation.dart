@@ -32,12 +32,18 @@ class ConversationBody extends StatelessWidget {
     required this.item,
     this.onOpenArtifactActions,
     this.contentLoader,
+    this.onAskAnswer,
     super.key,
   });
 
   final CcbConversationItem item;
   final ValueChanged<String>? onOpenArtifactActions;
   final Future<NativeContentPage> Function(String cursor)? contentLoader;
+  final Future<void> Function(
+    NativeSessionBlock call,
+    int optionIndex,
+    String? customText,
+  )? onAskAnswer;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +81,7 @@ class ConversationBody extends StatelessWidget {
           contentLoader: contentLoader,
           previewText: item.body,
           labels: _readerLabels(context),
+          onAskAnswer: onAskAnswer,
         );
       }
       return NativeTurnBody(

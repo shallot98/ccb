@@ -25,6 +25,8 @@ import 'agent_local_message_store.dart';
 import 'agent_message_submit_coordinator.dart';
 import 'agent_pane_event_coordinator.dart';
 import 'agent_pane_message_submitter.dart';
+import '../../native_session/native_session.dart';
+import 'ios_native_turn_body.dart';
 import 'agent_submission_semantics.dart';
 import 'agent_turn_sync_tracker.dart';
 import 'pane_chat_controller.dart';
@@ -1503,6 +1505,13 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
                 label: 'Esc',
               );
             },
+            onAskAnswer: (call, optionIndex, customText) =>
+                _answerInteractiveQuestion(
+                  selectedAgent,
+                  call: call,
+                  optionIndex: optionIndex,
+                  customText: customText,
+                ),
             expandedItemKeyBuilder: _expandedTimelineItemKey,
             sendEnabled:
                 widget.sendEnabled &&
@@ -1519,6 +1528,42 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
         ),
       ],
     );
+  }
+
+
+  Future<void> _answerInteractiveQuestion(
+    CcbAgent agent, {
+    required NativeSessionBlock call,
+    required int optionIndex,
+    required String? customText,
+  }) async {
+    if (isOmpCollabAgent(agent)) {
+      throw StateError('OMP Collab questions are answered in the request card');
+    }
+    final question = iosParseQuestionCall(call);
+    final optionCount = question?.options.length ?? 0;
+    final pickerRowIndex =
+        customText != null ? optionCount : optionIndex;
+    if (pickerRowIndex < 0) {
+      throw StateError('Missing option selection');
+    }
+    final bytes = iosAskPickerKeyBytes(
+      pickerRowIndex: pickerRowIndex,
+      customText: customText,
+    );
+    final outcome = await _paneMessageSubmitter.sendKey(
+      transport: widget.terminalTransport,
+      agent: agent,
+      view: widget.view,
+      refreshView: widget.onRefreshView,
+      bytes: bytes,
+    );
+    if (!outcome.sent) {
+      throw StateError('Could not send answer: ${outcome.error}');
+    }
+    if (mounted) {
+      _refreshLatest(agent.name);
+    }
   }
 
   void _focusComposer(String agentName) {
