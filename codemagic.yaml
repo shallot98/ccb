@@ -1,49 +1,290 @@
-# Manually build and retain an unsigned CCB preview. GitHub is not used for compilation.
+# Codemagic：CCB Mobile iOS IPA 构建与发布（主通道）。
+#
+# 为什么用这里：GitHub Free macOS 分钟数有限且排队久；Codemagic 个人账号
+# 每月免费 500 分钟（仅 mac_mini_m2），所以构建和发 GitHub Release 都在这一台
+# Mac 上做完，不拆 Linux job。GitHub Actions 的 iOS IPA workflow 保留为手动兜底。
+#
+# 需要的变量：在 Codemagic App → Environment variables 里加，组名 github，勾选 Secret。
+#   GITHUB_TOKEN  fine-grained PAT，仓库只选 shallot98/ccb，权限给 Contents: Read and write
+#                 （拉 tags 算版本号要读权限，建 Release、传 IPA 和构建日志要写权限）
+#
+# 版本号规则：ios-v* tag 递增 patch，首个版本尊重 mobile/app/pubspec.yaml 的版本。
+# 构建号为 2000 + BUILD_NUMBER，避开 GitHub Actions 时代用过的号段。
+#
+# 构建日志：每一步的输出都追加写进 ~/codemagic-build.log。publishing 阶段不管构建
+# 成败都会执行，把日志上传到 GitHub 的草稿发行版 ci-logs（草稿不会对外发布），
+# 只保留最近 20 份。草稿没有 tag，gh release download 找不到它，要用 API：
+#   gh api repos/shallot98/ccb/releases --jq '.[]|select(.draft and .tag_name=="ci-logs")|.assets[]|"\(.id) \(.name)"'
+#   gh api -H 'Accept: application/octet-stream' repos/shallot98/ccb/releases/assets/<id>
 workflows:
-  ccb-ios16-package:
-    name: CCB iOS 16 unsigned IPA packaging
+  ios-ipa:
+    name: iOS IPA
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 45
     environment:
-      flutter: '3.44.2'
-      xcode: '26.3'
+      xcode: "16.4"
+      flutter: stable
+      groups:
+        - github
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: ccb-ios16/redesign-20261214
+          include: true
+          source: true
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - mobile/app/
+          - codemagic.yaml
+        excludes:
+          - '**/*.md'
     scripts:
-      - name: Compile original CCB device app without signing
+      # 退出码对应的原因（GitHub 提交页的 Codemagic 检查摘要里能直接看到退出码）：
+      #   40 没有 GITHUB_TOKEN   41 token 无效或过期   43 token 没有 Contents 权限
+      #   44 token 访问不到这个仓库   49 GitHub API 其它异常   50 token 正常但 git fetch 失败
+      - name: 拉取完整历史和 tags（版本号与更新说明都要用）
         script: |
           #!/usr/bin/env bash
-          set -euo pipefail
-          test "$CM_BRANCH" = ccb-ios16/codemagic-package-20261214
-          test "$(xcodebuild -version | sed -n '1p')" = 'Xcode 26.3'
-          cd "$CM_BUILD_DIR/mobile/app"
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== 拉取完整历史和 tags（$(date -u +%T) UTC）====="
+          REPO="${CM_REPO_SLUG:-shallot98/ccb}"
+          TOKEN="$(printf '%s' "${GITHUB_TOKEN:-}" | tr -d '[:space:]')"
+          if [ -z "$TOKEN" ]; then
+            echo "缺少 GITHUB_TOKEN：请在 Codemagic 变量组 github 里添加（勾选 Secret）" >&2
+            exit 40
+          fi
+          CODE="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$REPO/git/matching-refs/tags/ios-v" || true)"
+          case "$CODE" in
+            200) echo "GITHUB_TOKEN 检查通过" ;;
+            401) echo "GITHUB_TOKEN 无效或已过期（HTTP 401）" >&2; exit 41 ;;
+            403) echo "GITHUB_TOKEN 没有 Contents 权限（HTTP 403）：权限里要给 Contents: Read and write" >&2; exit 43 ;;
+            404) echo "GITHUB_TOKEN 访问不到 ${REPO}（HTTP 404）：Repository access 要选 Only select repositories → ccb" >&2; exit 44 ;;
+            *) echo "检查 GITHUB_TOKEN 时 GitHub 返回 HTTP $CODE" >&2; exit 49 ;;
+          esac
+          URL="https://github.com/$REPO.git"
+          UNSHALLOW=""
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then UNSHALLOW="--unshallow"; fi
+          export GIT_TERMINAL_PROMPT=0 CM_FETCH_TOKEN="$TOKEN"
+          HELPER='!f() { echo username=x-access-token; echo "password=${CM_FETCH_TOKEN}"; }; f'
+          if ! git -c credential.helper= -c "credential.helper=$HELPER" \
+            fetch --quiet --force --tags $UNSHALLOW "$URL" ccb-ios16/redesign-20261214; then
+            echo "token 检查通过，但 git fetch 失败（见上方 git 报错）" >&2
+            exit 50
+          fi
+          echo "当前提交：$(git log --oneline -1)"
+          echo "ios-v* tag 数：$(git tag -l 'ios-v*' | wc -l | tr -d ' ')"
+
+      - name: 解析版本号
+        script: |
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== 解析版本号（$(date -u +%T) UTC）====="
+          PROJ="$(grep -m1 '^version: ' mobile/app/pubspec.yaml | sed -e 's/version: //' -e 's/+.*//')"
+          LAST_TAG="$(git tag -l 'ios-v*' --sort=-v:refname | head -1 || true)"
+          LAST="${LAST_TAG#ios-v}"
+          bump() { echo "$1" | awk -F. '{OFS="."; $NF++; print}'; }
+          maxver() { printf '%s\n' "$1" "$2" | sort -V | tail -1; }
+          if [ -z "$LAST" ]; then
+            VER="$PROJ"
+          elif [ "$PROJ" != "$LAST" ] && [ "$(maxver "$PROJ" "$LAST")" = "$PROJ" ]; then
+            VER="$PROJ"   # pubspec 手动 bump 过版本，尊重它
+          else
+            VER="$(bump "$LAST")"
+          fi
+          # CFBundleVersion 要一直往上涨。GitHub Actions 时代用到 8070028，
+          # Codemagic 统一加 2000000 避开旧号段
+          BUILD="$((2000000 + BUILD_NUMBER))"
+          {
+            echo "APP_VER=$VER"
+            echo "APP_BUILD=$BUILD"
+            echo "LAST_TAG=$LAST_TAG"
+          } >> "$CM_ENV"
+          echo "本次发布版本：ios-v${VER}（构建号 ${BUILD}；上一版本：${LAST_TAG:-无}，pubspec 当前为 ${PROJ}）"
+
+      - name: 环境信息
+        script: |
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== 环境信息（$(date -u +%T) UTC）====="
+          xcodebuild -version
+          sw_vers
+          flutter --version
+
+      - name: 拉依赖并跑 widget 测试
+        working_directory: mobile/app
+        script: |
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== widget 测试（$(date -u +%T) UTC）====="
           flutter pub get --enforce-lockfile
-          flutter build ios --release --no-codesign --no-pub
-      - name: Validate and retain the unsigned IPA and checksum
+          flutter test --no-pub \
+            test/gateway_pairing_test.dart \
+            test/gateway_mobile_ccb_repository_test.dart \
+            test/project_home_onboarding_widget_test.dart \
+            test/project_home_task_completion_widget_test.dart \
+            test/project_home_scaffold_host_test.dart \
+            test/conversation_bubble_test.dart \
+            test/ios_workspace_test.dart \
+            test/ios_native_turn_body_test.dart \
+            test/ios_visual_goldens_test.dart \
+            test/ui_request_card_test.dart \
+            test/project_home_multi_host_aggregation_test.dart
+
+      - name: 编译未签名设备包（注入当次版本号）
+        working_directory: mobile/app
         script: |
           #!/usr/bin/env bash
-          set -euo pipefail
-          cd "$CM_BUILD_DIR/mobile/app"
-          app=build/ios/iphoneos/Runner.app
-          plist="$app/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = '16.0'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = 'iPhoneOS'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '8.7.26'
-          archs=$(xcrun lipo "$app/Runner" -archs)
-          [[ " $archs " == *" arm64 "* ]]
-          echo "Validated unsigned Runner.app: iOS 16.0; architectures $archs"
-          forbidden=$(find "$app" \( -name embedded.mobileprovision -o -iname '*.mobileprovision' -o -iname '*.p12' -o -name GoogleService-Info.plist \) -print)
-          test -z "$forbidden"
-          work=$(mktemp -d)
-          out="$CM_BUILD_DIR/ccb-preview"
-          name=ccb-mobile-8.7.26-ios16-arm64-unsigned.ipa
-          mkdir -p "$work/Payload" "$out"
-          ditto "$app" "$work/Payload/Runner.app"
-          ditto -c -k --keepParent "$work/Payload" "$out/$name"
-          unzip -tq "$out/$name"
-          unzip -p "$out/$name" Payload/Runner.app/Info.plist > "$work/Info.plist"
-          cmp "$plist" "$work/Info.plist"
-          cd "$out"
-          shasum -a 256 "$name" > "$name.sha256"
-          cat "$name.sha256"
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== 编译（$(date -u +%T) UTC）====="
+          flutter build ios --release --no-codesign --no-pub \
+            --build-name="$APP_VER" --build-number="$APP_BUILD"
+
+      - name: 校验并打包 IPA
+        working_directory: mobile/app
+        script: |
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== 校验并打包 IPA（$(date -u +%T) UTC）====="
+          APP="build/ios/iphoneos/Runner.app"
+          PLIST="$APP/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$PLIST")" = '16.0'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$PLIST")" = 'iPhoneOS'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" = "$APP_VER"
+          ARCHS="$(xcrun lipo "$APP/Runner" -archs)"
+          echo "架构：$ARCHS"
+          case " $ARCHS " in *" arm64 "*) ;; *) echo "缺少 arm64" >&2; exit 1 ;; esac
+          FORBIDDEN="$(find "$APP" \( -name embedded.mobileprovision -o -iname '*.mobileprovision' -o -iname '*.p12' -o -name GoogleService-Info.plist \) -print)"
+          if [ -n "$FORBIDDEN" ]; then
+            echo "签名或服务配置不应出现在未签名包里：$FORBIDDEN" >&2
+            exit 1
+          fi
+          rm -rf "$HOME/payload-work" "$HOME/dist"
+          mkdir -p "$HOME/payload-work/Payload" "$HOME/dist"
+          ditto "$APP" "$HOME/payload-work/Payload/Runner.app"
+          IPA_NAME="ccb-mobile-${APP_VER}-ios16-arm64-unsigned.ipa"
+          ditto -c -k --keepParent "$HOME/payload-work/Payload" "$HOME/dist/$IPA_NAME"
+          unzip -tq "$HOME/dist/$IPA_NAME"
+          (
+            cd "$HOME/dist"
+            shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256"
+          )
+          ls -lh "$HOME/dist/$IPA_NAME"
+          echo "IPA_NAME=$IPA_NAME" >> "$CM_ENV"
+
+      - name: 创建版本化发行版（含更新说明）
+        script: |
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          exec > >(tee -a "$HOME/codemagic-build.log") 2>&1
+          trap 'rc=$?; echo "【出错】第 $LINENO 行（退出码 ${rc}）：$BASH_COMMAND" >&2' ERR
+          echo "===== 创建发行版（$(date -u +%T) UTC）====="
+          export GH_TOKEN="$(printf '%s' "$GITHUB_TOKEN" | tr -d '[:space:]')"
+          REPO="${CM_REPO_SLUG:-shallot98/ccb}"
+          if [ -n "${LAST_TAG:-}" ]; then
+            RANGE="$LAST_TAG..HEAD"
+            RANGE_DESC="自 $LAST_TAG 以来的变更"
+          else
+            RANGE="HEAD"
+            RANGE_DESC="全部 App 变更"
+          fi
+          CHANGELOG="$(git log -n 40 --format='- %s' $RANGE -- mobile/app/ codemagic.yaml .github/workflows/ccb-ios-redesign-release.yml)"
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="- （本次无 App 相关提交，重出版本）"
+          fi
+          cat > notes.md <<EOF
+          CCB Mobile iOS App（遥控 CCB 网关：多 agent 会话、工具调用工作流、终端历史）。
+
+          ## 本次更新
+
+          ${RANGE_DESC}：
+
+          ${CHANGELOG}
+
+          ## 安装方式
+
+          - TrollStore：手机打开 IPA 直接安装
+          - 自签侧载：AltStore / Sideloadly 导入 IPA 用 Apple ID 重签
+
+          **本 IPA 未进行 Apple 分发签名；不是 App Store 或 TestFlight 版本。**
+          iPhone 是遥控客户端，仍需要运行 CCB 的主机和网关。
+
+          ---
+          版本 ${APP_VER} · 构建 ${CM_COMMIT:0:7} · Codemagic #${BUILD_NUMBER} · $(date '+%Y-%m-%d')
+          EOF
+          gh release create "ios-v$APP_VER" \
+            --repo "$REPO" \
+            --target "$CM_COMMIT" \
+            --title "CCB Mobile iOS v$APP_VER" \
+            --notes-file notes.md \
+            --prerelease \
+            --latest=false \
+            "$HOME/dist/$IPA_NAME" "$HOME/dist/$IPA_NAME.sha256"
+          echo "已发布：https://github.com/$REPO/releases/tag/ios-v$APP_VER"
+
     artifacts:
-      - ccb-preview/ccb-mobile-8.7.26-ios16-arm64-unsigned.ipa
-      - ccb-preview/ccb-mobile-8.7.26-ios16-arm64-unsigned.ipa.sha256
+      - /Users/builder/dist/*.ipa
+      - /Users/builder/dist/*.sha256
+
+    publishing:
+      scripts:
+        - name: 上传构建日志到 GitHub（草稿发行版 ci-logs）
+          script: |
+            #!/usr/bin/env bash
+            set -uo pipefail
+            LOG="$HOME/codemagic-build.log"
+            if [ ! -s "$LOG" ]; then
+              echo "没有构建日志可上传（$LOG 不存在或为空）" >&2
+              exit 1
+            fi
+            TOKEN="$(printf '%s' "${GITHUB_TOKEN:-}" | tr -d '[:space:]')"
+            if [ -z "$TOKEN" ]; then
+              echo "缺少 GITHUB_TOKEN，构建日志无法上传" >&2
+              exit 1
+            fi
+            export GH_TOKEN="$TOKEN"
+            REPO="${CM_REPO_SLUG:-shallot98/ccb}"
+            NAME="codemagic-${BUILD_NUMBER}-${CM_COMMIT:0:7}.log"
+            ID="$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[] | select(.draft and .tag_name == "ci-logs")][0].id // empty')" || ID=""
+            if [ -z "$ID" ]; then
+              ID="$(printf '%s' '{"tag_name":"ci-logs","name":"Codemagic 构建日志（草稿，不会发布）","body":"每次 Codemagic 构建的完整日志，文件名是 codemagic-<构建号>-<提交>.log，只保留最近 20 份。","draft":true}' \
+                | gh api -X POST "repos/$REPO/releases" --input - --jq .id)" || ID=""
+            fi
+            if [ -z "$ID" ]; then
+              echo "找不到也建不了草稿发行版 ci-logs" >&2
+              exit 1
+            fi
+            if ! curl -sS -f -o /dev/null -X POST \
+              -H "Authorization: Bearer $TOKEN" -H 'Content-Type: text/plain; charset=utf-8' \
+              --data-binary @"$LOG" \
+              "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=$NAME"; then
+              echo "上传构建日志失败" >&2
+              exit 1
+            fi
+            echo "构建日志已上传：${NAME}（草稿发行版 ci-logs，id ${ID}）"
+            ASSETS="$(gh api "repos/$REPO/releases/$ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"' | grep -E ' codemagic-[0-9]+-' | sort -t- -k2,2n || true)"
+            COUNT="$(printf '%s\n' "$ASSETS" | grep -c . || true)"
+            if [ "${COUNT:-0}" -gt 20 ]; then
+              printf '%s\n' "$ASSETS" | head -n "$((COUNT - 20))" | while read -r AID ANAME; do
+                gh api -X DELETE "repos/$REPO/releases/assets/$AID" >/dev/null || echo "删除旧日志 $ANAME 失败" >&2
+              done
+            fi
