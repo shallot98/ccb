@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../../app/ios_theme.dart';
 
 import '../../app/terminal_shortcut_preferences.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
@@ -57,8 +59,8 @@ class TerminalShortcutSettingsSection extends StatelessWidget {
     return Material(
       color: colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
+        side: usesIosWorkspace ? BorderSide.none : BorderSide(color: colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(usesIosWorkspace ? 14 : 8),
       ),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
@@ -76,7 +78,7 @@ class TerminalShortcutSettingsSection extends StatelessWidget {
                         ),
                   ),
                 ),
-        leading: Icon(Icons.terminal, color: colorScheme.primary),
+        leading: Icon(usesIosWorkspace ? CupertinoIcons.keyboard : Icons.terminal, color: colorScheme.primary),
         title: Text(strings.terminalSettings),
         subtitle: Text(
           '${preferences.fontSize.round()} pt · '

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../app/ios_theme.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../app/chat_background.dart';
@@ -101,12 +102,14 @@ class ConversationBubble extends StatelessWidget {
             );
           },
         );
-    final bubbleColor =
-        isUser ? colorScheme.primaryContainer : colorScheme.surfaceContainerLow;
+    final plainResponse = usesIosWorkspace && !isUser && !ccbWorkspaceBackgroundEnabled(context);
+    final bubbleColor = isUser ? colorScheme.primaryContainer :
+        plainResponse ? colorScheme.surface : colorScheme.surfaceContainerLow;
     final borderColor = switch (item.state) {
       CcbConversationDeliveryState.failed => colorScheme.error,
       CcbConversationDeliveryState.unconfirmed => colorScheme.tertiary,
       _ when showWorking => colorScheme.primary,
+      _ when usesIosWorkspace => Colors.transparent,
       _ => colorScheme.outlineVariant,
     };
     final borderWidth = showWorking ? 2.4 : 1.0;
@@ -137,7 +140,8 @@ class ConversationBubble extends StatelessWidget {
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
+        constraints: BoxConstraints(maxWidth: usesIosWorkspace && isUser
+            ? (MediaQuery.sizeOf(context).width * 0.86).clamp(0.0, 720.0) : 720),
         child: Semantics(
           container: true,
           hint: showWorking ? strings.executionStatus('Working') : null,
@@ -148,7 +152,8 @@ class ConversationBubble extends StatelessWidget {
             borderColor: borderColor,
             borderWidth: borderWidth,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: usesIosWorkspace ? EdgeInsets.symmetric(horizontal: isUser ? 15 : 8, vertical: 12)
+                  : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -159,8 +164,10 @@ class ConversationBubble extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Icon(conversationIcon(item.kind), size: 16),
-                          const SizedBox(width: 6),
+                          if (!usesIosWorkspace) ...[
+                            Icon(conversationIcon(item.kind), size: 16),
+                            const SizedBox(width: 6),
+                          ],
                           Expanded(
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -169,7 +176,9 @@ class ConversationBubble extends StatelessWidget {
                                   child: Text(
                                     conversationDisplayTitle(item),
                                     style:
-                                        Theme.of(context).textTheme.titleSmall,
+                                        usesIosWorkspace ? Theme.of(context).textTheme.bodySmall?.copyWith(
+                                          fontWeight: FontWeight.w600, color: metadataColor)
+                                          : Theme.of(context).textTheme.titleSmall,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -362,7 +371,7 @@ class _ConversationBubbleSurfaceState
     final colorScheme = Theme.of(context).colorScheme;
     final surfaceColor = ccbWorkspaceSurfaceColor(context, widget.color);
     final borderSide =
-        widget.isWorking
+        widget.isWorking && usesIosWorkspace ? BorderSide.none : widget.isWorking
             ? conversationWorkingBubbleBorderSide(colorScheme)
             : BorderSide(color: widget.borderColor, width: widget.borderWidth);
     return Material(
@@ -371,7 +380,7 @@ class _ConversationBubbleSurfaceState
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         side: borderSide,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(usesIosWorkspace ? 18 : 8),
       ),
       child: widget.child,
     );

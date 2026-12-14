@@ -1,0 +1,141 @@
+name: CCB Mobile iOS redesign build and release
+
+on:
+  push:
+    branches: [ccb-ios16/redesign-20261214]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ccb-ios-redesign-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'shallot98/ccb'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
+      IPA_NAME: ccb-mobile-8.7.27-ios16-arm64-unsigned.ipa
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode with an iPhoneOS SDK
+        run: |
+          set -euo pipefail
+          newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Selecting $newest"
+          sudo xcode-select -s "$newest/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
+        with:
+          channel: stable
+          flutter-version: '3.44.2'
+
+      - name: Run affected widget and lifecycle tests
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub \
+            test/gateway_pairing_test.dart \
+            test/gateway_mobile_ccb_repository_test.dart \
+            test/project_home_onboarding_widget_test.dart \
+            test/project_home_task_completion_widget_test.dart \
+            test/project_home_scaffold_host_test.dart \
+            test/conversation_bubble_test.dart \
+            test/ios_workspace_test.dart \
+            test/project_home_multi_host_aggregation_test.dart
+
+      - name: Compile the unsigned device app
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign --no-pub
+
+      - name: Validate and package the unsigned IPA
+        working-directory: mobile/app
+        run: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          plist="$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = '16.0'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = 'iPhoneOS'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '8.7.27'
+          architectures=$(xcrun lipo "$app/Runner" -archs)
+          echo "Architectures: $architectures"
+          [[ " $architectures " == *" arm64 "* ]]
+          forbidden=$(find "$app" \( -name embedded.mobileprovision -o -iname '*.mobileprovision' -o -iname '*.p12' -o -name GoogleService-Info.plist \) -print)
+          if [[ -n "$forbidden" ]]; then
+            echo "::error::Unexpected signing or service configuration in the app bundle"
+            exit 1
+          fi
+          work=$(mktemp -d)
+          mkdir -p "$work/Payload" "$RUNNER_TEMP/release"
+          ditto "$app" "$work/Payload/Runner.app"
+          out="$RUNNER_TEMP/release/$IPA_NAME"
+          ditto -c -k --keepParent "$work/Payload" "$out"
+          unzip -tq "$out"
+          unzip -p "$out" Payload/Runner.app/Info.plist > "$work/Info.plist"
+          cmp "$plist" "$work/Info.plist"
+          (
+            cd "$RUNNER_TEMP/release"
+            shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256"
+          )
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ccb-ios-redesign-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    if: github.repository == 'shallot98/ccb'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ccb-ios-redesign-release
+          path: release
+      - name: Publish the prerelease with checksum
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: shallot98/ccb
+          TAG: ccb-ios16-unsigned-8.7.27-redesign.1
+          IPA_NAME: ccb-mobile-8.7.27-ios16-arm64-unsigned.ipa
+        run: |
+          set -euo pipefail
+          sha256sum -c "$IPA_NAME.sha256"
+          unzip -tq "$IPA_NAME"
+          cat > /tmp/ccb-release-notes.md <<'NOTES'
+          CCB Mobile 8.7.27 · iOS 16.0 / arm64 · 未签名预览版 · iOS 界面重构
+
+          此版本对 iPhone 界面做了平台化重构：大标题项目列表与搜索、滑动分段主题切换、
+          操作表单式菜单、iOS 风格会话排版与输入栏。Android 界面保持不变。
+
+          **本 IPA 未进行 Apple 分发签名，需要 TrollStore 或自行签名安装；不是 App Store
+          或 TestFlight 版本。** iPhone 是遥控客户端，仍需要运行 CCB 的主机和网关。
+
+          Assets: the unsigned IPA and its SHA-256 checksum. The corresponding source is the tagged revision.
+          NOTES
+          gh release create "$TAG" "$IPA_NAME" "$IPA_NAME.sha256" \
+            --repo "$GH_REPO" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title 'CCB Mobile 8.7.27 · iOS 16 unsigned redesign preview' \
+            --notes-file /tmp/ccb-release-notes.md

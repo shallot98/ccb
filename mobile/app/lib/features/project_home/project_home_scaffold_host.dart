@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../app/chat_background.dart';
+import '../../app/ios_theme.dart';
+import 'ios_projects.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
 import '../../models/ccb_agent.dart';
 import '../../models/ccb_project.dart';
@@ -77,6 +79,34 @@ class ProjectHomeServerProjectListHost extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = CcbMobileLocalizations.of(context);
+    if (usesIosWorkspace) {
+      return IosProjects(
+        onRefresh: onRefreshProjects,
+        onTerminal: onOpenTerminal,
+        onSettings: onOpenSettings,
+        rows: (query) {
+          final matches = projects.where((project) => projectMatches(project, query)).toList();
+          if (matches.isEmpty) {
+            return Center(key: const ValueKey('project-list-empty'), child: Text(strings.noCcbProjectsFound));
+          }
+          return ListView.separated(
+            key: const ValueKey('project-list'),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            itemCount: matches.length,
+            separatorBuilder: (_, _) => const Divider(height: 1, indent: 36),
+            itemBuilder: (context, index) {
+              final project = matches[index];
+              return IosProjectRow(
+                key: ValueKey('project-open-${project.id}'),
+                project: project, unread: unreadProjectIds.contains(project.id),
+                working: project.hasWorkingAgents || workingProjectIds.contains(project.id),
+                onOpen: () => onOpenProject(project),
+              );
+            },
+          );
+        },
+      );
+    }
     final hasBackground = ccbWorkspaceBackgroundEnabled(context);
     final scaffold = Scaffold(
       backgroundColor: hasBackground ? Colors.transparent : null,
@@ -587,6 +617,29 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
             )
             .length;
     final accent = workingStatusAccent(colorScheme);
+    if (usesIosWorkspace) {
+      return KeyedSubtree(
+        key: const ValueKey('mobile-agent-switcher-collapsed'),
+        child: ProjectChatHeader(
+          view: view, selectedAgent: selectedAgent, onBack: onShowProjects,
+          onExpandAgents: onExpandAgents, onOpenTerminal: onOpenTerminal,
+          onShowChat: onShowChat, terminalMode: terminalMode,
+          onOpenConnectionDetails: onOpenConnectionDetails,
+          onRefreshConversation: onRefreshConversation,
+          onOpenProviderControl: onOpenProviderControl,
+          activity: workingCount == 0 && !hasUnread && exceptionCount == 0 ? null : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasUnread) Icon(Icons.circle, key: const ValueKey('mobile-agent-switcher-unread-star'),
+                semanticLabel: strings.unreadBadgeLabel, size: 9, color: colorScheme.primary),
+              if (exceptionCount > 0) Icon(Icons.error_outline, size: 15, color: colorScheme.error,
+                semanticLabel: strings.agentStateException),
+              if (workingCount > 0) WorkingCountSummary(count: workingCount),
+            ],
+          ),
+        ),
+      );
+    }
     return Material(
       key: const ValueKey('mobile-agent-switcher-collapsed'),
       color: colorScheme.surface,

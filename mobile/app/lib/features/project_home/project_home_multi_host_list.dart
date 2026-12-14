@@ -1,6 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/chat_background.dart';
+import '../../app/ios_theme.dart';
+import 'ios_projects.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
 import '../../pairing/gateway_pairing.dart';
 import '../../widgets/working_status_style.dart';
@@ -44,6 +47,21 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = CcbMobileLocalizations.of(context);
+    if (usesIosWorkspace) {
+      return IosProjects(
+        onRefresh: onRefreshProjects,
+        onTerminal: onOpenTerminal,
+        onSettings: onOpenSettings,
+        summary: Row(children: [
+          Flexible(child: Text(strings.hostsOnline(result.onlineHostCount, result.hostCount),
+            key: const ValueKey('multi-host-project-list-summary'),
+            style: Theme.of(context).textTheme.bodySmall)),
+          if (result.catalogs.any((catalog) => catalog.pending))
+            const CupertinoActivityIndicator(key: ValueKey('multi-host-project-list-progress'), radius: 7),
+        ]),
+        rows: (query) => _buildBody(strings, query: query),
+      );
+    }
     final hasBackground = ccbWorkspaceBackgroundEnabled(context);
     final scaffold = Scaffold(
       backgroundColor: hasBackground ? Colors.transparent : null,
@@ -133,7 +151,7 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
   /// computer's project rows. A host that owns no project, is still connecting,
   /// or failed to answer keeps its header and shows a placeholder row, so every
   /// paired computer stays visible instead of silently disappearing.
-  Widget _buildBody(CcbMobileLocalizations strings) {
+  Widget _buildBody(CcbMobileLocalizations strings, {String query = ''}) {
     final pending = result.catalogs.any((catalog) => catalog.pending);
     if (result.groups.isEmpty) {
       return Center(
@@ -144,8 +162,10 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
                 : Text(strings.noCcbProjectsFound),
       );
     }
-    final rows = _buildRows();
+    final rows = _buildRows(query);
+    if (rows.isEmpty) return Center(child: Text(strings.noCcbProjectsFound));
     return ListView.separated(
+      keyboardDismissBehavior: usesIosWorkspace ? ScrollViewKeyboardDismissBehavior.onDrag : ScrollViewKeyboardDismissBehavior.manual,
       key: const ValueKey('multi-host-project-list'),
       itemCount: rows.length,
       // Project rows inside one computer stay divided, while a new host section
@@ -173,6 +193,14 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
             return _HostGroupPlaceholder(group: row.group);
           case _MultiHostRowKind.hostProject:
             final entry = row.entry!;
+            if (usesIosWorkspace) {
+              return IosProjectRow(
+                key: ValueKey('multi-host-project-open-${entry.key}'),
+                project: entry.project, unread: unreadProjectIds.contains(entry.project.id),
+                working: entry.project.hasWorkingAgents || workingProjectIds.contains(entry.project.id),
+                onOpen: () => onOpenProject(entry),
+              );
+            }
             return _MultiHostProjectListTile(
               entry: entry,
               hasUnreadTaskCompletion: unreadProjectIds.contains(
@@ -192,15 +220,16 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
 
   /// Flattens the per-computer groups into renderable rows, keeping each group's
   /// header directly above the rows it owns.
-  List<_MultiHostRow> _buildRows() {
+  List<_MultiHostRow> _buildRows(String query) {
     return [
-      for (final group in result.groups) ...[
+      for (final group in result.groups)
+        if (query.isEmpty || group.entries.any((entry) => projectMatches(entry.project, query))) ...[
         _MultiHostRow.header(group),
         if (group.isEmpty)
           _MultiHostRow.placeholder(group)
         else
           for (final entry in group.entries)
-            _MultiHostRow.project(group: group, entry: entry),
+            if (projectMatches(entry.project, query)) _MultiHostRow.project(group: group, entry: entry),
       ],
     ];
   }
@@ -391,7 +420,7 @@ class _HostGroupHeader extends StatelessWidget {
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             iconSize: 18,
             color: colorScheme.onSurfaceVariant,
-            icon: const Icon(Icons.drive_file_rename_outline),
+            icon: Icon(usesIosWorkspace ? CupertinoIcons.pencil : Icons.drive_file_rename_outline),
           ),
         ],
       ),

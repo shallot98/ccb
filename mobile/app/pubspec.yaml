@@ -1,7 +1,7 @@
 name: ccb_mobile
 description: Native mobile controller for server-side CCB tmux projects.
 publish_to: "none"
-version: 8.7.26+8070026
+version: 8.7.27+8070027
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.3.2
   flutter_secure_storage: ^10.3.1
   xterm: ^4.0.0

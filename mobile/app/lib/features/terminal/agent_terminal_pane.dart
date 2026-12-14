@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import '../../app/ios_theme.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:xterm/xterm.dart';
 
@@ -1245,8 +1247,8 @@ class _TerminalControlToolbarState extends State<TerminalControlToolbar> {
                   _expanded
                       ? colorScheme.surface.withValues(alpha: 0.92)
                       : Colors.transparent,
-              elevation: _expanded ? 4 : 0,
-              borderRadius: BorderRadius.circular(24),
+              elevation: _expanded && !usesIosWorkspace ? 4 : 0,
+              borderRadius: BorderRadius.circular(usesIosWorkspace && _expanded ? 14 : 24),
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding:
@@ -1301,7 +1303,8 @@ class _TerminalControlToolbarState extends State<TerminalControlToolbar> {
         tooltip:
             _expanded ? 'Hide terminal shortcuts' : 'Show terminal shortcuts',
         onPressed: () => setState(() => _expanded = !_expanded),
-        icon: Icon(_expanded ? Icons.close : Icons.add),
+        icon: Icon(usesIosWorkspace ? (_expanded ? CupertinoIcons.xmark : CupertinoIcons.keyboard)
+            : (_expanded ? Icons.close : Icons.add)),
       ),
     );
   }
@@ -1444,6 +1447,8 @@ class _ToolbarTextButton extends StatelessWidget {
     return TextButton(
       onPressed: enabled ? onPressed : null,
       style: TextButton.styleFrom(
+        foregroundColor: usesIosWorkspace ? Theme.of(context).colorScheme.onSurface : null,
+        textStyle: usesIosWorkspace ? const TextStyle(fontFamily: 'Menlo', fontSize: 14) : null,
         minimumSize: const Size(44, 36),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,

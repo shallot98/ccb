@@ -145,6 +145,14 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(streamClient.subscribeCalls, 1);
 
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        // iOS can only resume through hidden then inactive; dispatching the
+        // intermediate states keeps this test valid once any editable text
+        // field in the tree installs its framework lifecycle listener.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await tester.pump();
+      }
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       await _pumpUntilLifecycleSubscribed(tester, streamClient, 2);

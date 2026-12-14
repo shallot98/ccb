@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../../app/ios_theme.dart';
 
 import '../../app/chat_background.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
@@ -154,13 +156,13 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
             key: const ValueKey('host-terminal-add'),
             tooltip: strings.newTerminal,
             onPressed: _slots.length < widget.maxSessions ? _addTerminal : null,
-            icon: const Icon(Icons.add_box_outlined),
+            icon: Icon(usesIosWorkspace ? CupertinoIcons.plus : Icons.add_box_outlined),
           ),
           IconButton(
             key: const ValueKey('host-terminal-close'),
             tooltip: strings.closeTerminal,
             onPressed: _closeCurrentTerminal,
-            icon: const Icon(Icons.delete_outline),
+            icon: Icon(usesIosWorkspace ? CupertinoIcons.xmark_circle : Icons.delete_outline),
           ),
         ],
         bottom: TabBar(
@@ -172,7 +174,7 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
             for (final slot in _slots)
               Tab(
                 key: ValueKey('host-terminal-tab-$slot'),
-                icon: const Icon(Icons.terminal, size: 18),
+                icon: usesIosWorkspace ? null : const Icon(Icons.terminal, size: 18),
                 text: strings.shellName(slot),
               ),
           ],

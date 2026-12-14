@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../../app/ios_theme.dart';
 
 import '../../l10n/ccb_mobile_localizations.dart';
 
@@ -21,11 +23,24 @@ class GatewayPairingPanel extends StatelessWidget {
       key: const ValueKey('gateway-pairing-panel'),
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
-      leading: const Icon(Icons.keyboard_outlined),
+      leading: Icon(usesIosWorkspace ? CupertinoIcons.keyboard : Icons.keyboard_outlined),
       title: Text(strings.enterConnectionCode),
       subtitle: Text(strings.connectionCodeSummary),
       children: [
-        TextField(
+        if (usesIosWorkspace) ...[
+          CupertinoTextField(
+            key: const ValueKey('connection-code-field'),
+            controller: connectionCodeController,
+            placeholder: 'ccb1_…', minLines: 1, maxLines: 3,
+            padding: const EdgeInsets.all(12),
+            textInputAction: TextInputAction.done,
+            autocorrect: false, enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
+            onSubmitted: claiming ? null : (_) => onClaim(),
+          ),
+          const SizedBox(height: 6),
+          Text(strings.connectionCodeHint, style: Theme.of(context).textTheme.bodySmall),
+        ] else TextField(
           key: const ValueKey('connection-code-field'),
           controller: connectionCodeController,
           keyboardType: TextInputType.text,

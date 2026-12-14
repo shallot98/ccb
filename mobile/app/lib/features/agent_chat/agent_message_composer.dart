@@ -1,9 +1,11 @@
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../l10n/ccb_mobile_localizations.dart';
+import '../../app/ios_theme.dart';
 import '../../models/ccb_conversation_item.dart';
 
 class AgentMessageComposer extends StatefulWidget {
@@ -109,11 +111,11 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
       final draft = widget.controller.text.trim();
       return Material(
         key: const ValueKey('agent-chat-composer-collapsed'),
-        color: colorScheme.surface,
+        color: usesIosWorkspace ? colorScheme.surfaceContainerLow : colorScheme.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          side: BorderSide(color: colorScheme.outlineVariant),
-          borderRadius: BorderRadius.circular(8),
+          side: usesIosWorkspace ? BorderSide.none : BorderSide(color: colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(usesIosWorkspace ? 22 : 8),
         ),
         child: InkWell(
           onTap: widget.onExpand,
@@ -123,7 +125,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
               height: 40,
               child: Row(
                 children: [
-                  const Icon(Icons.edit_note, size: 20),
+                  Icon(usesIosWorkspace ? CupertinoIcons.pencil : Icons.edit_note, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -157,9 +159,9 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
     return DecoratedBox(
       key: const ValueKey('agent-chat-composer'),
       decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border.all(color: colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
+        color: usesIosWorkspace ? colorScheme.surfaceContainerLow : colorScheme.surface,
+        border: Border.all(color: colorScheme.outlineVariant, width: usesIosWorkspace ? 0 : 1),
+        borderRadius: BorderRadius.circular(usesIosWorkspace ? 24 : 8),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -195,7 +197,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                       key: const ValueKey('agent-queue-button'),
                       onPressed: widget.isSending || !widget.sendEnabled
                           ? null : widget.onQueue,
-                      icon: const Icon(Icons.playlist_add, size: 20),
+                      icon: Icon(usesIosWorkspace ? CupertinoIcons.text_insert : Icons.playlist_add, size: 20),
                       label: Text(strings.queueMessage),
                     ),
                     IconButton(
@@ -211,7 +213,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                           widget.isSending || !widget.sendEnabled
                               ? null
                               : widget.onSendEscape,
-                      icon: const Icon(Icons.close),
+                      icon: usesIosWorkspace ? const Text('Esc') : const Icon(Icons.close),
                     ),
                   ],
                 ),
@@ -232,7 +234,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                       widget.isSending || !widget.sendEnabled
                           ? null
                           : () => _showAttachmentSheet(context),
-                  icon: const Icon(Icons.attach_file),
+                  icon: Icon(usesIosWorkspace ? CupertinoIcons.plus : Icons.attach_file),
                 ),
                 Expanded(
                   child: Shortcuts(
@@ -251,7 +253,17 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                           },
                         ),
                       },
-                      child: TextField(
+                      child: usesIosWorkspace ? CupertinoTextField(
+                        key: const ValueKey('agent-message-composer'),
+                        controller: widget.controller,
+                        focusNode: _effectiveFocusNode,
+                        minLines: 1, maxLines: availableHeight < 360 ? 2 : 5,
+                        textInputAction: TextInputAction.newline,
+                        decoration: null,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        placeholder: strings.messageAgent(widget.agentName),
+                        style: TextStyle(color: colorScheme.onSurface, fontSize: 16),
+                      ) : TextField(
                         key: const ValueKey('agent-message-composer'),
                         controller: widget.controller,
                         focusNode: _effectiveFocusNode,
@@ -281,7 +293,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: widget.onCollapse,
-                    icon: const Icon(Icons.keyboard_arrow_down),
+                    icon: Icon(usesIosWorkspace ? CupertinoIcons.chevron_down : Icons.keyboard_arrow_down),
                   ),
                 Semantics(
                   label:
@@ -290,6 +302,8 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                           : (widget.sendDisabledReason ??
                               'Sending is unavailable'),
                   child: IconButton.filled(
+                    style: usesIosWorkspace ? IconButton.styleFrom(
+                      backgroundColor: colorScheme.onSurface, foregroundColor: colorScheme.surface) : null,
                     key: const ValueKey('agent-message-send-button'),
                     tooltip:
                         widget.isSending
@@ -314,7 +328,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                            : const Icon(Icons.send),
+                            : Icon(usesIosWorkspace ? CupertinoIcons.arrow_up : Icons.send),
                   ),
                 ),
               ],
@@ -327,6 +341,20 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
 
   void _showAttachmentSheet(BuildContext context) {
     final strings = CcbMobileLocalizations.of(context);
+    if (usesIosWorkspace) {
+      showCupertinoModalPopup<VoidCallback>(context: context, builder: (sheet) => CupertinoActionSheet(
+        key: const ValueKey('agent-attachment-sheet'),
+        actions: [
+          CupertinoActionSheetAction(key: const ValueKey('agent-attachment-pick-image'),
+            onPressed: () => Navigator.pop(sheet, widget.onPickImage), child: Text(strings.photoImage)),
+          CupertinoActionSheetAction(key: const ValueKey('agent-attachment-pick-file'),
+            onPressed: () => Navigator.pop(sheet, widget.onPickFile), child: Text(strings.file)),
+        ],
+        cancelButton: CupertinoActionSheetAction(key: const ValueKey('agent-attachment-cancel'),
+          onPressed: () => Navigator.pop(sheet), child: Text(strings.cancel)),
+      )).then((pick) { if (mounted) pick?.call(); });
+      return;
+    }
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,

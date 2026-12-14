@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_theme.dart';
+import '../../app/ios_theme.dart';
 import '../../app/background_connection.dart';
 import '../../app/chat_background.dart';
 import '../../app/chat_background_presets.dart';
@@ -51,13 +53,13 @@ class ProjectHomeOnboardingScaffold extends StatelessWidget {
     final strings = CcbMobileLocalizations.of(context);
     final connectionSteps = <Widget>[
       _OnboardingStep(
-        icon: Icons.terminal,
+        icon: usesIosWorkspace ? CupertinoIcons.chevron_left_slash_chevron_right : Icons.terminal,
         title: strings.runComputerCommandTitle,
         body: strings.runComputerCommandBody,
         code: 'ccb update mobile',
       ),
       _OnboardingStep(
-        icon: Icons.qr_code_scanner,
+        icon: usesIosWorkspace ? CupertinoIcons.qrcode_viewfinder : Icons.qr_code_scanner,
         title: strings.scanQrTitle,
         body:
             defaultTargetPlatform == TargetPlatform.iOS
@@ -65,6 +67,9 @@ class ProjectHomeOnboardingScaffold extends StatelessWidget {
                 : strings.scanQrBody,
       ),
     ];
+    if (usesIosWorkspace) {
+      return _iosPage(context, connectionSteps);
+    }
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
@@ -170,6 +175,68 @@ class ProjectHomeOnboardingScaffold extends StatelessWidget {
   }
 }
 
+extension on ProjectHomeOnboardingScaffold {
+  Widget _iosPage(BuildContext context, List<Widget> steps) {
+    final theme = Theme.of(context);
+    final strings = CcbMobileLocalizations.of(context);
+    final settings = onClose != null;
+    return Scaffold(
+      body: SafeArea(child: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 580),
+        child: ListView(
+          key: const ValueKey('project-home-onboarding'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          children: [
+            if (settings)
+              Align(alignment: Alignment.centerLeft, child: CupertinoButton(
+                key: const ValueKey('project-home-settings-back-button'),
+                padding: EdgeInsets.zero, onPressed: onClose,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(CupertinoIcons.back), Text(strings.projects),
+                ]),
+              ))
+            else
+              const SizedBox(height: 36),
+            Text(settings ? strings.settings : strings.connectTitle,
+              key: const ValueKey('project-home-onboarding-title'), style: theme.textTheme.headlineSmall),
+            if (settings) ...[
+              const SizedBox(height: 20),
+              _ThemePreferenceSection(themePreference: themePreference, onThemePreferenceChanged: onThemePreferenceChanged),
+              const SizedBox(height: 16),
+              const TerminalShortcutSettingsSection(),
+              if (CcbChatBackgroundScope.maybeOf(context) case final scope?) ...[
+                const SizedBox(height: 16),
+                _ChatBackgroundSection(scope: scope),
+              ],
+              const SizedBox(height: 24),
+              Text(strings.connectTitle, style: theme.textTheme.titleMedium),
+            ],
+            const SizedBox(height: 10),
+            Text(strings.connectDescription, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 20),
+            CupertinoButton.filled(
+              key: const ValueKey('project-home-onboarding-scan-button'),
+              onPressed: claiming || loadingProfiles ? null : onScan,
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (claiming) const CupertinoActivityIndicator() else const Icon(CupertinoIcons.qrcode_viewfinder),
+                const SizedBox(width: 8),
+                Flexible(child: Text(claiming ? strings.pairing : strings.scanComputerQr)),
+              ]),
+            ),
+            GatewayPairingPanel(connectionCodeController: connectionCodeController, claiming: claiming, onClaim: onClaim),
+            const SizedBox(height: 12),
+            if (settings)
+              ExpansionTile(key: const ValueKey('settings-connection-help'), tilePadding: EdgeInsets.zero,
+                title: Text(strings.runComputerCommandTitle), children: steps)
+            else ...steps,
+          ],
+        ),
+      ))),
+    );
+  }
+}
+
 class _ChatBackgroundSection extends StatefulWidget {
   const _ChatBackgroundSection({required this.scope});
 
@@ -266,8 +333,8 @@ class _ChatBackgroundSectionState extends State<_ChatBackgroundSection> {
     return Material(
       color: colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
+        side: usesIosWorkspace ? BorderSide.none : BorderSide(color: colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(usesIosWorkspace ? 14 : 8),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -277,7 +344,7 @@ class _ChatBackgroundSectionState extends State<_ChatBackgroundSection> {
           children: [
             Row(
               children: [
-                Icon(Icons.wallpaper_outlined, color: colorScheme.primary),
+                Icon(usesIosWorkspace ? CupertinoIcons.photo : Icons.wallpaper_outlined, color: colorScheme.primary),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -583,6 +650,25 @@ class _ThemePreferenceSection extends StatelessWidget {
     final strings = CcbMobileLocalizations.of(context);
     final colorScheme = theme.colorScheme;
     final enabled = onThemePreferenceChanged != null;
+    if (usesIosWorkspace) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(strings.theme, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 10),
+        CupertinoSlidingSegmentedControl<CcbThemePreference>(
+          key: const ValueKey('theme-preference-segments'),
+          groupValue: themePreference,
+          disabledChildren: enabled ? const {} : CcbThemePreference.values.toSet(),
+          onValueChanged: (value) {
+            if (value != null) onThemePreferenceChanged?.call(value);
+          },
+          children: {
+            CcbThemePreference.system: Text(strings.themeSystem, key: const ValueKey('theme-option-system')),
+            CcbThemePreference.light: Text(strings.themeLight, key: const ValueKey('theme-option-light')),
+            CcbThemePreference.dark: Text(strings.themeDark, key: const ValueKey('theme-option-dark')),
+          },
+        ),
+      ]);
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,

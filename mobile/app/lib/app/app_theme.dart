@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'ios_theme.dart';
+
 enum CcbThemePreference {
   system('system'),
   light('light'),
@@ -122,6 +124,7 @@ ThemeData ccbDarkTheme() {
 }
 
 ThemeData _ccbThemeFromColorScheme(ColorScheme colorScheme) {
+  if (usesIosWorkspace) return iosWorkspaceTheme(colorScheme);
   final isDark = colorScheme.brightness == Brightness.dark;
   return ThemeData(
     brightness: colorScheme.brightness,

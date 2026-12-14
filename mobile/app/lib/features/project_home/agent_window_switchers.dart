@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../app/ios_theme.dart';
 
 import '../agent_chat/agent_state_display.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
@@ -125,6 +126,13 @@ class AgentSwitcher extends StatelessWidget {
           final stateColor = agentStateColor(display, colorScheme);
           final fill = agentStateFill(display, colorScheme);
           final unread = unreadAgentNames.contains(agent.name);
+          if (usesIosWorkspace) {
+            return _IosTab(key: ValueKey('agent-${agent.name}'),
+              labelKey: ValueKey('agent-label-${agent.name}'), label: agent.name,
+              unreadKey: ValueKey('agent-unread-star-${agent.name}'), unread: unread,
+              selected: selected, onTap: () => onAgentSelected(agent),
+              status: AgentStateLabel(state: display));
+          }
           // Leading icon shows the state; for plain idle the selection check
           // or focus sparkle takes the slot. `active` is focus only.
           final IconData icon;
@@ -235,6 +243,15 @@ class WindowSwitcher extends StatelessWidget {
           final selected = window.name == selectedWindowName;
           final unread = unreadWindowNames.contains(window.name);
           final workingCount = workingAgentCounts[window.name] ?? 0;
+          if (usesIosWorkspace) {
+            return _IosTab(key: ValueKey('window-tab-${window.name}'),
+              labelKey: ValueKey('window-label-${window.name}'), label: window.label,
+              unreadKey: ValueKey('window-unread-star-${window.name}'), unread: unread,
+              selected: selected, onTap: () { if (!selected) onWindowSelected(window.name); },
+              status: workingCount == 0 ? null : Text('  ${strings.agentWorkingCountLabel(workingCount)}',
+                key: ValueKey('window-working-count-${window.name}'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: accent)));
+          }
           final tooltip =
               workingCount > 0
                   ? '${window.label} · ${strings.agentWorkingCountLabel(workingCount)}'
@@ -326,6 +343,41 @@ class WindowSwitcher extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+class _IosTab extends StatelessWidget {
+  const _IosTab({required this.labelKey, required this.label, required this.unreadKey,
+    required this.unread, required this.selected, required this.onTap, this.status, super.key});
+
+  final Key labelKey;
+  final String label;
+  final Key unreadKey;
+  final bool unread;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(selected: selected, button: true, child: InkWell(
+      onTap: onTap, child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        constraints: const BoxConstraints(minWidth: 44, maxWidth: 242),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(
+          color: selected ? colors.primary : Colors.transparent, width: 1.5))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (unread) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.circle,
+            key: unreadKey, semanticLabel: CcbMobileLocalizations.of(context).unreadBadgeLabel,
+            size: 8, color: colors.primary)),
+          Flexible(child: Text(label, key: labelKey, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? colors.onSurface : colors.onSurfaceVariant))),
+          if (status != null) Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: status)),
+        ]),
+      ),
+    ));
   }
 }
 
