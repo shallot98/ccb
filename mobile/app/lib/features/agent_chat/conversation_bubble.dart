@@ -104,7 +104,9 @@ class ConversationBubble extends StatelessWidget {
     final plainResponse =
         usesIosWorkspace && !isUser && !ccbWorkspaceBackgroundEnabled(context);
     final bubbleColor = isUser
-        ? (usesIosWorkspace ? colorScheme.primary : colorScheme.primaryContainer)
+        ? (usesIosWorkspace
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.primaryContainer)
         : plainResponse
         ? colorScheme.surface
         : colorScheme.surfaceContainerLow;
@@ -121,8 +123,8 @@ class ConversationBubble extends StatelessWidget {
         : item.state;
     final metadataColor = isUser
         ? (usesIosWorkspace
-            ? colorScheme.onPrimary.withValues(alpha: 0.78)
-            : colorScheme.onPrimaryContainer.withValues(alpha: 0.72))
+              ? colorScheme.onSurfaceVariant
+              : colorScheme.onPrimaryContainer.withValues(alpha: 0.72))
         : colorScheme.onSurfaceVariant;
     final attachmentList = item.attachments.isEmpty
         ? null
@@ -157,6 +159,7 @@ class ConversationBubble extends StatelessWidget {
             color: bubbleColor,
             borderColor: borderColor,
             borderWidth: borderWidth,
+            borderRadius: _conversationBubbleRadius(isUser),
             child: Padding(
               padding: usesIosWorkspace
                   ? EdgeInsets.symmetric(
@@ -335,6 +338,7 @@ class _ConversationBubbleSurface extends StatefulWidget {
     required this.color,
     required this.borderColor,
     required this.borderWidth,
+    required this.borderRadius,
     required this.child,
   });
 
@@ -343,6 +347,7 @@ class _ConversationBubbleSurface extends StatefulWidget {
   final Color color;
   final Color borderColor;
   final double borderWidth;
+  final BorderRadius borderRadius;
   final Widget child;
 
   @override
@@ -399,11 +404,28 @@ class _ConversationBubbleSurfaceState
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         side: borderSide,
-        borderRadius: BorderRadius.circular(usesIosWorkspace ? 18 : 8),
+        borderRadius: widget.borderRadius,
       ),
       child: widget.child,
     );
   }
+}
+
+/// Neutral chat-style corners on iOS: the user bubble gets a tight trailing
+/// corner like Paseo/Orca; agent surfaces stay symmetric. Android keeps 8.
+BorderRadius _conversationBubbleRadius(bool isUser) {
+  if (!usesIosWorkspace) {
+    return BorderRadius.circular(8);
+  }
+  if (!isUser) {
+    return BorderRadius.circular(18);
+  }
+  return const BorderRadius.only(
+    topLeft: Radius.circular(18),
+    topRight: Radius.circular(18),
+    bottomLeft: Radius.circular(18),
+    bottomRight: Radius.circular(5),
+  );
 }
 
 @visibleForTesting

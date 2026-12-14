@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 45
     env:
       COCOAPODS_DISABLE_STATS: 'true'
-      IPA_NAME: ccb-mobile-8.7.27-ios16-arm64-unsigned.ipa
+      IPA_NAME: ccb-mobile-8.7.28-ios16-arm64-unsigned.ipa
     defaults:
       run:
         shell: bash
@@ -71,7 +71,7 @@ jobs:
           plist="$app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = '16.0'
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = 'iPhoneOS'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '8.7.27'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '8.7.28'
           architectures=$(xcrun lipo "$app/Runner" -archs)
           echo "Architectures: $architectures"
           [[ " $architectures " == *" arm64 "* ]]
@@ -118,17 +118,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: shallot98/ccb
-          TAG: ccb-ios16-unsigned-8.7.27-redesign.1
-          IPA_NAME: ccb-mobile-8.7.27-ios16-arm64-unsigned.ipa
+          TAG: ccb-ios16-unsigned-8.7.28-redesign.2
+          IPA_NAME: ccb-mobile-8.7.28-ios16-arm64-unsigned.ipa
         run: |
           set -euo pipefail
           sha256sum -c "$IPA_NAME.sha256"
           unzip -tq "$IPA_NAME"
           cat > /tmp/ccb-release-notes.md <<'NOTES'
-          CCB Mobile 8.7.27 · iOS 16.0 / arm64 · 未签名预览版 · iOS 界面重构
+          CCB Mobile 8.7.28 · iOS 16.0 / arm64 · 未签名预览版 · 工具调用可视化
 
-          此版本对 iPhone 界面做了平台化重构：大标题项目列表与搜索、滑动分段主题切换、
-          操作表单式菜单、iOS 风格会话排版与输入栏。Android 界面保持不变。
+          此版本按 T3 Code / Paseo / Orca 的会话工作流样式重构 iPhone 聊天：
+          工具调用、思考过程与工具输出逐行内联展示，点击展开完整输入输出；提问工具
+          以"提问"行直接可见；用户消息改为中性灰气泡。Android 界面保持不变。
 
           **本 IPA 未进行 Apple 分发签名，需要 TrollStore 或自行签名安装；不是 App Store
           或 TestFlight 版本。** iPhone 是遥控客户端，仍需要运行 CCB 的主机和网关。
@@ -137,5 +138,5 @@ jobs:
           NOTES
           gh release create "$TAG" "$IPA_NAME" "$IPA_NAME.sha256" \
             --repo "$GH_REPO" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title 'CCB Mobile 8.7.27 · iOS 16 unsigned redesign preview' \
+            --title 'CCB Mobile 8.7.28 · iOS 16 unsigned work log preview' \
             --notes-file /tmp/ccb-release-notes.md

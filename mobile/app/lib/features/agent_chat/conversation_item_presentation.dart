@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/ios_theme.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
 import '../../models/ccb_conversation_item.dart';
 import '../../native_session/native_session.dart';
@@ -7,6 +8,7 @@ import '../../platform/external_url_opener.dart';
 import 'agent_chat_state_helpers.dart';
 import 'content_text_styles.dart';
 import 'agent_execution_status.dart';
+import 'ios_native_turn_body.dart';
 
 class ConversationPreview extends StatelessWidget {
   const ConversationPreview({required this.item, super.key});
@@ -48,16 +50,15 @@ class ConversationBody extends StatelessWidget {
           _buildText(context, item.body),
           TextButton(
             key: const ValueKey('conversation-read-original'),
-            onPressed:
-                contentLoader == null
-                    ? null
-                    : () => showNativeOriginalReader(
-                      context,
-                      cursor: item.readCursor!,
-                      loader: contentLoader!,
-                      textBuilder: _buildText,
-                      labels: _readerLabels(context),
-                    ),
+            onPressed: contentLoader == null
+                ? null
+                : () => showNativeOriginalReader(
+                    context,
+                    cursor: item.readCursor!,
+                    loader: contentLoader!,
+                    textBuilder: _buildText,
+                    labels: _readerLabels(context),
+                  ),
             child: Text(chinese ? '查看完整内容' : 'Complete content'),
           ),
         ],
@@ -67,6 +68,15 @@ class ConversationBody extends StatelessWidget {
     if (turn != null &&
         (item.kind == CcbConversationItemKind.agentReply ||
             turn.readCursor != null)) {
+      if (usesIosWorkspace) {
+        return IosNativeTurnBody(
+          turn: turn,
+          textBuilder: _buildText,
+          contentLoader: contentLoader,
+          previewText: item.body,
+          labels: _readerLabels(context),
+        );
+      }
       return NativeTurnBody(
         turn: turn,
         textBuilder: _buildText,
@@ -80,30 +90,30 @@ class ConversationBody extends StatelessWidget {
 
   NativeTurnLabels _readerLabels(BuildContext context) =>
       CcbMobileLocalizations.of(context).isChinese
-          ? const NativeTurnLabels(
-            reasoning: '思考',
-            toolCall: '工具调用',
-            toolResult: '工具结果',
-            running: '运行中',
-            completed: '已完成',
-            failed: '失败',
-            aborted: '已中止',
-            unknown: '状态未知',
-            noAnswer: '本轮尚无正文回复',
-            message: '中间回复',
-            readOriginal: '查看完整内容',
-            preview: '仅为预览 — 内容超出内联大小限制',
-            latestWindow: '仅显示近期内容；较早内容或较长段落已省略',
-            previous: '上一页',
-            next: '下一页',
-            close: '关闭',
-            retry: '重试',
-            page: '页码',
-            continuedBefore: '接续上一页',
-            continuedAfter: '下一页继续',
-            loadFailed: '无法加载完整内容，内容可能已变更。请关闭后刷新会话。',
-          )
-          : const NativeTurnLabels();
+      ? const NativeTurnLabels(
+          reasoning: '思考',
+          toolCall: '工具调用',
+          toolResult: '工具结果',
+          running: '运行中',
+          completed: '已完成',
+          failed: '失败',
+          aborted: '已中止',
+          unknown: '状态未知',
+          noAnswer: '本轮尚无正文回复',
+          message: '中间回复',
+          readOriginal: '查看完整内容',
+          preview: '仅为预览 — 内容超出内联大小限制',
+          latestWindow: '仅显示近期内容；较早内容或较长段落已省略',
+          previous: '上一页',
+          next: '下一页',
+          close: '关闭',
+          retry: '重试',
+          page: '页码',
+          continuedBefore: '接续上一页',
+          continuedAfter: '下一页继续',
+          loadFailed: '无法加载完整内容，内容可能已变更。请关闭后刷新会话。',
+        )
+      : const NativeTurnLabels();
 
   Widget _buildText(BuildContext context, String text) {
     if (shouldRenderConversationMarkdown(item)) {
@@ -147,12 +157,12 @@ class ConversationStateChip extends StatelessWidget {
       label: Text(
         needsReview
             ? (CcbMobileLocalizations.of(context).isChinese
-                ? '需要复核'
-                : 'Needs review')
+                  ? '需要复核'
+                  : 'Needs review')
             : collab && state == CcbConversationDeliveryState.unconfirmed
             ? (CcbMobileLocalizations.of(context).isChinese
-                ? '原生准入未确认'
-                : 'Admission unconfirmed')
+                  ? '原生准入未确认'
+                  : 'Admission unconfirmed')
             : conversationStateLabel(state),
       ),
     );
@@ -258,8 +268,9 @@ String? conversationTimestampLabel(
   bool includeDuration = true,
 }) {
   final time = _conversationDisplayTime(item);
-  final duration =
-      includeDuration ? _conversationExecutionDuration(item) : null;
+  final duration = includeDuration
+      ? _conversationExecutionDuration(item)
+      : null;
   if (time == null && duration == null) {
     return null;
   }
@@ -442,14 +453,13 @@ class OmpConversationErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final chinese = CcbMobileLocalizations.of(context).isChinese;
     final hostUnavailable = isOmpHostUnavailable(error);
-    final explanation =
-        hostUnavailable
-            ? (chinese
-                ? 'OMP 主机尚未就绪。保留的消息可能已过期，请重新连接后再发送。'
-                : 'OMP Collab disconnected. Retained messages may be stale; reconnect before sending.')
-            : (chinese
-                ? 'OMP 会话无法加载。请求失败并不代表原生连接已断开；保留的消息可能已过期。'
-                : 'OMP conversation could not load. A failed request does not mean the native socket disconnected; retained messages may be stale.');
+    final explanation = hostUnavailable
+        ? (chinese
+              ? 'OMP 主机尚未就绪。保留的消息可能已过期，请重新连接后再发送。'
+              : 'OMP Collab disconnected. Retained messages may be stale; reconnect before sending.')
+        : (chinese
+              ? 'OMP 会话无法加载。请求失败并不代表原生连接已断开；保留的消息可能已过期。'
+              : 'OMP conversation could not load. A failed request does not mean the native socket disconnected; retained messages may be stale.');
     return MaterialBanner(
       key: ValueKey(
         hostUnavailable
@@ -460,26 +470,24 @@ class OmpConversationErrorBanner extends StatelessWidget {
         hostUnavailable
             ? explanation
             : (chinese
-                ? 'OMP 会话无法加载。保留的消息可能已过期。'
-                : 'OMP conversation could not load. Retained messages may be stale.'),
+                  ? 'OMP 会话无法加载。保留的消息可能已过期。'
+                  : 'OMP conversation could not load. Retained messages may be stale.'),
       ),
       actions: [
         TextButton(
-          onPressed:
-              () => showDialog<void>(
-                context: context,
-                builder:
-                    (context) => AlertDialog(
-                      title: Text(chinese ? '会话请求' : 'Conversation request'),
-                      content: Text(explanation),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: Text(chinese ? '关闭' : 'Close'),
-                        ),
-                      ],
-                    ),
-              ),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(chinese ? '会话请求' : 'Conversation request'),
+              content: Text(explanation),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(chinese ? '关闭' : 'Close'),
+                ),
+              ],
+            ),
+          ),
           child: Text(chinese ? '查看详情' : 'Details'),
         ),
         TextButton(
