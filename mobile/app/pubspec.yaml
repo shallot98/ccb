@@ -1,6 +1,7 @@
 name: ccb_mobile
 description: Native mobile controller for server-side CCB tmux projects.
 publish_to: "none"
+# 版本号由 codemagic.yaml 按 ios-v* tag 递增注入（--build-name/--build-number），此处的值只作基准。
 version: 8.7.28+8070028
 
 environment:
