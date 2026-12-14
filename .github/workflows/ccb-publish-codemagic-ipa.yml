@@ -1,0 +1,59 @@
+name: Publish Codemagic-built CCB preview (no build)
+on:
+  push:
+    branches: [ccb-ios16/delivery-20261214]
+permissions:
+  contents: read
+concurrency:
+  group: ccb-ios16-codemagic-delivery
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.repository == 'shallot98/ccb' && github.ref == 'refs/heads/ccb-ios16/delivery-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    name: Verify and publish the Codemagic IPA, without compiling
+    steps:
+      - name: Download one temporarily shared public artifact and verify it
+        shell: bash
+        env:
+          DOWNLOAD_URL: 'https://api.codemagic.io/artifacts/.eJwVwduSQzAAANB_6bsZdBP1SFoEdad4MbRbIdiybvH1O3vOqVb-qZMhdciwfzqmC4oa7aNXANA8Slks0Pumj1cb5CW3l1CftToWPtNEUwKR3SeyimkkhMcwtouIIshkFhLm0jv1eCbor8LIZQ-qyVnH54aLJFkl4iIQ0yeD51t7iyyZzxezEvOjLDPFhm_l9cCLM1va0UjGhSTrqrUIKJdp-jjfFlgvhuMUDVLSp17cssfRYHfLbL_0_YrSMLxxNhCGrZvFug4Mv4Ub_nKTtKfJVajYFuBQ5VIw7hqauq-4zQ4sD2ZnOYN_jzBbVtDzkEjB3UWIvPtV21ejcNEvxOe4C0yCq8_ybHEWltI4LTzLeUehz3ifk-H0B1S4btU.9XfljKSPY4c4xE_y0gJBk02o_oM'
+          EXPECTED_HASH: '1636cdc707369303c3973b1eba418dd2207dbb22b88e5803c33070380de14d95'
+          EXPECTED_SIZE: '13969487'
+          IPA_NAME: ccb-mobile-8.7.26-ios16-arm64-unsigned.ipa
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ccb-delivery"
+          cd "$RUNNER_TEMP/ccb-delivery"
+          [[ "$DOWNLOAD_URL" == https://api.codemagic.io/artifacts/.* ]]
+          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 180 --max-filesize 350000000 --output "$IPA_NAME" "$DOWNLOAD_URL"
+          test "$(stat -c '%s' "$IPA_NAME")" = "$EXPECTED_SIZE"
+          printf '%s  %s\n' "$EXPECTED_HASH" "$IPA_NAME" > "$IPA_NAME.sha256"
+          sha256sum -c "$IPA_NAME.sha256"
+          unzip -tq "$IPA_NAME"
+      - name: Publish one pre-release and both verified assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: shallot98/ccb
+          SOURCE_SHA: 11ad817f92152180ac44ad8953511c8dda02efb2
+          TAG: ccb-ios16-unsigned-8.7.26-preview.1
+          IPA_NAME: ccb-mobile-8.7.26-ios16-arm64-unsigned.ipa
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ccb-delivery"
+          cat > "$RUNNER_TEMP/ccb-release-notes.md" <<'NOTES'
+          CCB Mobile 8.7.26 · iOS 16.0 · arm64 · 未签名预览版
+
+          **本 IPA 未进行 Apple 分发签名，不能直接安装到普通 iPhone。** 尚未在 iOS 16 真机测试。
+          这是远程控制端，仍需运行 CCB 的主机和网关。
+
+          本包由 Codemagic 编译和打包；GitHub Actions 只校验和上传已生成的附件，没有编译。
+          标签是对应源码。Assets 提供未签名 IPA 和 SHA-256 校验文件。
+          NOTES
+          gh release create "$TAG" "$IPA_NAME" "$IPA_NAME.sha256" \
+            --repo "$GH_REPO" --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title 'CCB Mobile 8.7.26 · iOS 16 unsigned preview' --notes-file "$RUNNER_TEMP/ccb-release-notes.md"
