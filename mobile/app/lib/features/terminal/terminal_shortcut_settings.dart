@@ -59,26 +59,29 @@ class TerminalShortcutSettingsSection extends StatelessWidget {
     return Material(
       color: colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        side: usesIosWorkspace ? BorderSide.none : BorderSide(color: colorScheme.outlineVariant),
+        side: usesIosWorkspace
+            ? BorderSide.none
+            : BorderSide(color: colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(usesIosWorkspace ? 14 : 8),
       ),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         key: const ValueKey('terminal-shortcut-settings-entry'),
         enabled: onChanged != null,
-        onTap:
-            onChanged == null
-                ? null
-                : () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder:
-                        (_) => TerminalShortcutSettingsScreen(
-                          initialPreferences: preferences,
-                          onChanged: onChanged,
-                        ),
+        onTap: onChanged == null
+            ? null
+            : () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => TerminalShortcutSettingsScreen(
+                    initialPreferences: preferences,
+                    onChanged: onChanged,
                   ),
                 ),
-        leading: Icon(usesIosWorkspace ? CupertinoIcons.keyboard : Icons.terminal, color: colorScheme.primary),
+              ),
+        leading: Icon(
+          usesIosWorkspace ? CupertinoIcons.keyboard : Icons.terminal,
+          color: colorScheme.primary,
+        ),
         title: Text(strings.terminalSettings),
         subtitle: Text(
           '${preferences.fontSize.round()} pt · '
@@ -130,10 +133,9 @@ class _TerminalShortcutSettingsScreenState
           IconButton(
             key: const ValueKey('terminal-shortcuts-restore-defaults'),
             tooltip: strings.restoreDefaults,
-            onPressed:
-                _preferences == CcbTerminalShortcutPreferences.defaults
-                    ? null
-                    : () => _apply(CcbTerminalShortcutPreferences.defaults),
+            onPressed: _preferences == CcbTerminalShortcutPreferences.defaults
+                ? null
+                : () => _apply(CcbTerminalShortcutPreferences.defaults),
             icon: const Icon(Icons.restore),
           ),
         ],
@@ -245,10 +247,9 @@ class _TerminalFontSizeSetting extends StatelessWidget {
                 IconButton(
                   key: const ValueKey('terminal-settings-font-decrease'),
                   tooltip: strings.terminalTextSize,
-                  onPressed:
-                      roundedValue <= ccbTerminalMinimumFontSize
-                          ? null
-                          : () => onChanged(roundedValue - 1),
+                  onPressed: roundedValue <= ccbTerminalMinimumFontSize
+                      ? null
+                      : () => onChanged(roundedValue - 1),
                   icon: const Icon(Icons.remove),
                 ),
                 Expanded(
@@ -268,10 +269,9 @@ class _TerminalFontSizeSetting extends StatelessWidget {
                 IconButton(
                   key: const ValueKey('terminal-settings-font-increase'),
                   tooltip: strings.terminalTextSize,
-                  onPressed:
-                      roundedValue >= ccbTerminalMaximumFontSize
-                          ? null
-                          : () => onChanged(roundedValue + 1),
+                  onPressed: roundedValue >= ccbTerminalMaximumFontSize
+                      ? null
+                      : () => onChanged(roundedValue + 1),
                   icon: const Icon(Icons.add),
                 ),
               ],

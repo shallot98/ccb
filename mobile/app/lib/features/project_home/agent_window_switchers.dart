@@ -127,11 +127,16 @@ class AgentSwitcher extends StatelessWidget {
           final fill = agentStateFill(display, colorScheme);
           final unread = unreadAgentNames.contains(agent.name);
           if (usesIosWorkspace) {
-            return _IosTab(key: ValueKey('agent-${agent.name}'),
-              labelKey: ValueKey('agent-label-${agent.name}'), label: agent.name,
-              unreadKey: ValueKey('agent-unread-star-${agent.name}'), unread: unread,
-              selected: selected, onTap: () => onAgentSelected(agent),
-              status: AgentStateLabel(state: display));
+            return _IosTab(
+              key: ValueKey('agent-${agent.name}'),
+              labelKey: ValueKey('agent-label-${agent.name}'),
+              label: agent.name,
+              unreadKey: ValueKey('agent-unread-star-${agent.name}'),
+              unread: unread,
+              selected: selected,
+              onTap: () => onAgentSelected(agent),
+              status: AgentStateLabel(state: display),
+            );
           }
           // Leading icon shows the state; for plain idle the selection check
           // or focus sparkle takes the slot. `active` is focus only.
@@ -145,10 +150,10 @@ class AgentSwitcher extends StatelessWidget {
           }
           final Color iconColor =
               display == AgentActivityDisplay.idle && selected
-                  ? colorScheme.primary
-                  : display == AgentActivityDisplay.idle
-                  ? colorScheme.onSurfaceVariant
-                  : stateColor;
+              ? colorScheme.primary
+              : display == AgentActivityDisplay.idle
+              ? colorScheme.onSurfaceVariant
+              : stateColor;
           return Tooltip(
             message: agent.name,
             child: ChoiceChip(
@@ -159,19 +164,17 @@ class AgentSwitcher extends StatelessWidget {
               // state tint, and selection adds the primary border/check.
               backgroundColor: fill,
               selectedColor: fill,
-              side:
-                  selected
-                      ? BorderSide(color: colorScheme.primary, width: 1.8)
-                      : display == AgentActivityDisplay.idle ||
-                          display == AgentActivityDisplay.unknown
-                      ? BorderSide(color: colorScheme.outlineVariant)
-                      : BorderSide(color: stateColor, width: 1.6),
+              side: selected
+                  ? BorderSide(color: colorScheme.primary, width: 1.8)
+                  : display == AgentActivityDisplay.idle ||
+                        display == AgentActivityDisplay.unknown
+                  ? BorderSide(color: colorScheme.outlineVariant)
+                  : BorderSide(color: stateColor, width: 1.6),
               visualDensity: VisualDensity.compact,
               labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-              materialTapTargetSize:
-                  _compactSwitcherLayout(context)
-                      ? MaterialTapTargetSize.shrinkWrap
-                      : MaterialTapTargetSize.padded,
+              materialTapTargetSize: _compactSwitcherLayout(context)
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
               avatar: TaskCompletionUnreadIcon(
                 unreadKey: ValueKey('agent-unread-star-${agent.name}'),
                 showUnread: unread,
@@ -244,18 +247,30 @@ class WindowSwitcher extends StatelessWidget {
           final unread = unreadWindowNames.contains(window.name);
           final workingCount = workingAgentCounts[window.name] ?? 0;
           if (usesIosWorkspace) {
-            return _IosTab(key: ValueKey('window-tab-${window.name}'),
-              labelKey: ValueKey('window-label-${window.name}'), label: window.label,
-              unreadKey: ValueKey('window-unread-star-${window.name}'), unread: unread,
-              selected: selected, onTap: () { if (!selected) onWindowSelected(window.name); },
-              status: workingCount == 0 ? null : Text('  ${strings.agentWorkingCountLabel(workingCount)}',
-                key: ValueKey('window-working-count-${window.name}'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: accent)));
+            return _IosTab(
+              key: ValueKey('window-tab-${window.name}'),
+              labelKey: ValueKey('window-label-${window.name}'),
+              label: window.label,
+              unreadKey: ValueKey('window-unread-star-${window.name}'),
+              unread: unread,
+              selected: selected,
+              onTap: () {
+                if (!selected) onWindowSelected(window.name);
+              },
+              status: workingCount == 0
+                  ? null
+                  : Text(
+                      '  ${strings.agentWorkingCountLabel(workingCount)}',
+                      key: ValueKey('window-working-count-${window.name}'),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: accent),
+                    ),
+            );
           }
-          final tooltip =
-              workingCount > 0
-                  ? '${window.label} · ${strings.agentWorkingCountLabel(workingCount)}'
-                  : window.label;
+          final tooltip = workingCount > 0
+              ? '${window.label} · ${strings.agentWorkingCountLabel(workingCount)}'
+              : window.label;
           return Tooltip(
             message: tooltip,
             child: ChoiceChip(
@@ -263,16 +278,14 @@ class WindowSwitcher extends StatelessWidget {
               selected: selected,
               showCheckmark: false,
               visualDensity: VisualDensity.compact,
-              materialTapTargetSize:
-                  _compactSwitcherLayout(context)
-                      ? MaterialTapTargetSize.shrinkWrap
-                      : MaterialTapTargetSize.padded,
-              side:
-                  selected
-                      ? BorderSide(color: colorScheme.primary, width: 1.8)
-                      : workingCount > 0
-                      ? BorderSide(color: accent, width: 1.6)
-                      : BorderSide(color: colorScheme.outlineVariant),
+              materialTapTargetSize: _compactSwitcherLayout(context)
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
+              side: selected
+                  ? BorderSide(color: colorScheme.primary, width: 1.8)
+                  : workingCount > 0
+                  ? BorderSide(color: accent, width: 1.6)
+                  : BorderSide(color: colorScheme.outlineVariant),
               avatar: TaskCompletionUnreadIcon(
                 unreadKey: ValueKey('window-unread-star-${window.name}'),
                 showUnread: unread,
@@ -281,12 +294,11 @@ class WindowSwitcher extends StatelessWidget {
                       ? Icons.space_dashboard_rounded
                       : Icons.space_dashboard_outlined,
                   size: selected ? 18 : 17,
-                  color:
-                      selected
-                          ? colorScheme.primary
-                          : workingCount > 0
-                          ? accent
-                          : colorScheme.onSurfaceVariant,
+                  color: selected
+                      ? colorScheme.primary
+                      : workingCount > 0
+                      ? accent
+                      : colorScheme.onSurfaceVariant,
                 ),
               ),
               // Name and working count are separate children so an arbitrary
@@ -347,8 +359,16 @@ class WindowSwitcher extends StatelessWidget {
 }
 
 class _IosTab extends StatelessWidget {
-  const _IosTab({required this.labelKey, required this.label, required this.unreadKey,
-    required this.unread, required this.selected, required this.onTap, this.status, super.key});
+  const _IosTab({
+    required this.labelKey,
+    required this.label,
+    required this.unreadKey,
+    required this.unread,
+    required this.selected,
+    required this.onTap,
+    this.status,
+    super.key,
+  });
 
   final Key labelKey;
   final String label;
@@ -361,23 +381,61 @@ class _IosTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Semantics(selected: selected, button: true, child: InkWell(
-      onTap: onTap, child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        constraints: const BoxConstraints(minWidth: 44, maxWidth: 242),
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(
-          color: selected ? colors.primary : Colors.transparent, width: 1.5))),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (unread) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.circle,
-            key: unreadKey, semanticLabel: CcbMobileLocalizations.of(context).unreadBadgeLabel,
-            size: 8, color: colors.primary)),
-          Flexible(child: Text(label, key: labelKey, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? colors.onSurface : colors.onSurfaceVariant))),
-          if (status != null) Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: status)),
-        ]),
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          constraints: const BoxConstraints(minWidth: 44, maxWidth: 242),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? colors.primary : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (unread)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(
+                    Icons.circle,
+                    key: unreadKey,
+                    semanticLabel: CcbMobileLocalizations.of(
+                      context,
+                    ).unreadBadgeLabel,
+                    size: 8,
+                    color: colors.primary,
+                  ),
+                ),
+              Flexible(
+                child: Text(
+                  label,
+                  key: labelKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected
+                        ? colors.onSurface
+                        : colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (status != null)
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: status),
+                ),
+            ],
+          ),
+        ),
       ),
-    ));
+    );
   }
 }
 

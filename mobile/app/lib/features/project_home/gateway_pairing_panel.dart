@@ -23,7 +23,9 @@ class GatewayPairingPanel extends StatelessWidget {
       key: const ValueKey('gateway-pairing-panel'),
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
-      leading: Icon(usesIosWorkspace ? CupertinoIcons.keyboard : Icons.keyboard_outlined),
+      leading: Icon(
+        usesIosWorkspace ? CupertinoIcons.keyboard : Icons.keyboard_outlined,
+      ),
       title: Text(strings.enterConnectionCode),
       subtitle: Text(strings.connectionCodeSummary),
       children: [
@@ -31,48 +33,55 @@ class GatewayPairingPanel extends StatelessWidget {
           CupertinoTextField(
             key: const ValueKey('connection-code-field'),
             controller: connectionCodeController,
-            placeholder: 'ccb1_…', minLines: 1, maxLines: 3,
+            placeholder: 'ccb1_…',
+            minLines: 1,
+            maxLines: 3,
             padding: const EdgeInsets.all(12),
             textInputAction: TextInputAction.done,
-            autocorrect: false, enableSuggestions: false,
-            smartDashesType: SmartDashesType.disabled, smartQuotesType: SmartQuotesType.disabled,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled,
+            smartQuotesType: SmartQuotesType.disabled,
             onSubmitted: claiming ? null : (_) => onClaim(),
           ),
           const SizedBox(height: 6),
-          Text(strings.connectionCodeHint, style: Theme.of(context).textTheme.bodySmall),
-        ] else TextField(
-          key: const ValueKey('connection-code-field'),
-          controller: connectionCodeController,
-          keyboardType: TextInputType.text,
-          textInputAction: TextInputAction.done,
-          autocorrect: false,
-          enableSuggestions: false,
-          smartDashesType: SmartDashesType.disabled,
-          smartQuotesType: SmartQuotesType.disabled,
-          maxLines: 3,
-          minLines: 1,
-          onSubmitted: claiming ? null : (_) => onClaim(),
-          decoration: InputDecoration(
-            labelText: strings.connectionCode,
-            hintText: 'ccb1_...',
-            helperText: strings.connectionCodeHint,
-            helperMaxLines: 2,
-            prefixIcon: const Icon(Icons.link),
+          Text(
+            strings.connectionCodeHint,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
-        ),
+        ] else
+          TextField(
+            key: const ValueKey('connection-code-field'),
+            controller: connectionCodeController,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.done,
+            autocorrect: false,
+            enableSuggestions: false,
+            smartDashesType: SmartDashesType.disabled,
+            smartQuotesType: SmartQuotesType.disabled,
+            maxLines: 3,
+            minLines: 1,
+            onSubmitted: claiming ? null : (_) => onClaim(),
+            decoration: InputDecoration(
+              labelText: strings.connectionCode,
+              hintText: 'ccb1_...',
+              helperText: strings.connectionCodeHint,
+              helperMaxLines: 2,
+              prefixIcon: const Icon(Icons.link),
+            ),
+          ),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
             key: const ValueKey('gateway-pairing-claim-button'),
             onPressed: claiming ? null : onClaim,
-            icon:
-                claiming
-                    ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                    : const Icon(Icons.add_link),
+            icon: claiming
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_link),
             label: Text(strings.connectWithCode),
           ),
         ),

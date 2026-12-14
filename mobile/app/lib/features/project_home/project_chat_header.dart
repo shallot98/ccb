@@ -45,13 +45,12 @@ class ProjectChatHeader extends StatelessWidget {
       key: const ValueKey('project-chat-header'),
       // Keep terminal geometry unchanged. Chat saves vertical chrome while
       // allowing the two identity lines to grow with accessibility text size.
-      height:
-          terminalMode
-              ? 64
-              : (MediaQuery.textScalerOf(context).scale(36) + 16).clamp(
-                56.0,
-                double.infinity,
-              ),
+      height: terminalMode
+          ? 64
+          : (MediaQuery.textScalerOf(context).scale(36) + 16).clamp(
+              56.0,
+              double.infinity,
+            ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
@@ -114,8 +113,9 @@ class ProjectChatHeader extends StatelessWidget {
                     ? 'return-to-agent-chat-button'
                     : 'open-agent-terminal-button',
               ),
-              tooltip:
-                  terminalMode ? strings.returnToChat : strings.openTerminal,
+              tooltip: terminalMode
+                  ? strings.returnToChat
+                  : strings.openTerminal,
               onPressed: terminalMode ? onShowChat : onOpenTerminal,
               icon: Icon(
                 terminalMode ? Icons.chat_bubble_outline : Icons.terminal,
@@ -136,50 +136,137 @@ class ProjectChatHeader extends StatelessWidget {
   Widget _iosBar(BuildContext context, CcbMobileLocalizations strings) {
     final theme = Theme.of(context);
     final agent = selectedAgent;
-    return Row(key: const ValueKey('project-chat-header'), children: [
-      if (onBack != null) IconButton(key: const ValueKey('project-back-button'),
-        tooltip: strings.projects, onPressed: onBack, icon: const Icon(CupertinoIcons.back)),
-      Expanded(child: InkWell(
-        key: onExpandAgents == null ? null : const ValueKey('mobile-agent-switcher-expand-action'),
-        onTap: onExpandAgents,
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Flexible(child: Text(view.project.displayName, key: const ValueKey('project-chat-title'),
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium)),
-              if (onExpandAgents != null) const Padding(padding: EdgeInsets.only(left: 4),
-                child: Icon(CupertinoIcons.chevron_down, size: 13)),
-            ]),
-            Row(children: [
-              Expanded(child: Text(agent == null ? strings.agents :
-                '${agent.name} · ${_agentProviderIdentity(agent, pendingLabel: strings.providerPendingShort)}',
-                key: const ValueKey('agent-provider-identity'), maxLines: 1,
-                overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall)),
-              if (activity != null) Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: activity)),
-            ]),
-          ],
-        )),
-      )),
-      IconButton(key: ValueKey(terminalMode ? 'return-to-agent-chat-button' : 'open-agent-terminal-button'),
-        tooltip: terminalMode ? strings.returnToChat : strings.openTerminal,
-        onPressed: terminalMode ? onShowChat : onOpenTerminal,
-        icon: Icon(terminalMode ? CupertinoIcons.chat_bubble : CupertinoIcons.chevron_left_slash_chevron_right)),
-      IconButton(key: const ValueKey('project-chat-overflow-action'),
-        tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
-        onPressed: () => _actions(context, strings), icon: const Icon(CupertinoIcons.ellipsis_circle)),
-    ]);
+    return Row(
+      key: const ValueKey('project-chat-header'),
+      children: [
+        if (onBack != null)
+          IconButton(
+            key: const ValueKey('project-back-button'),
+            tooltip: strings.projects,
+            onPressed: onBack,
+            icon: const Icon(CupertinoIcons.back),
+          ),
+        Expanded(
+          child: InkWell(
+            key: onExpandAgents == null
+                ? null
+                : const ValueKey('mobile-agent-switcher-expand-action'),
+            onTap: onExpandAgents,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          view.project.displayName,
+                          key: const ValueKey('project-chat-title'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      if (onExpandAgents != null)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 4),
+                          child: Icon(CupertinoIcons.chevron_down, size: 13),
+                        ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          agent == null
+                              ? strings.agents
+                              : '${agent.name} · ${_agentProviderIdentity(agent, pendingLabel: strings.providerPendingShort)}',
+                          key: const ValueKey('agent-provider-identity'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      if (activity != null)
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: activity,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          key: ValueKey(
+            terminalMode
+                ? 'return-to-agent-chat-button'
+                : 'open-agent-terminal-button',
+          ),
+          tooltip: terminalMode ? strings.returnToChat : strings.openTerminal,
+          onPressed: terminalMode ? onShowChat : onOpenTerminal,
+          icon: Icon(
+            terminalMode
+                ? CupertinoIcons.chat_bubble
+                : CupertinoIcons.chevron_left_slash_chevron_right,
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('project-chat-overflow-action'),
+          tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
+          onPressed: () => _actions(context, strings),
+          icon: const Icon(CupertinoIcons.ellipsis_circle),
+        ),
+      ],
+    );
   }
 
-  Future<void> _actions(BuildContext context, CcbMobileLocalizations strings) async {
-    final result = await showCupertinoModalPopup<VoidCallback>(context: context, builder: (sheet) {
-      Widget action(String key, String title, VoidCallback callback) => CupertinoActionSheetAction(
-        key: ValueKey(key), onPressed: () => Navigator.pop(sheet, callback), child: Text(title));
-      return CupertinoActionSheet(title: Text(view.project.displayName), actions: [
-        if (onOpenProviderControl != null) action('agent-provider-control-action', strings.providerControl, onOpenProviderControl!),
-        if (onRefreshConversation != null) action('agent-conversation-refresh-action', strings.refreshConversation, onRefreshConversation!),
-        action('connection-details-action', strings.diagnostics, onOpenConnectionDetails),
-      ], cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(sheet), child: Text(strings.cancel)));
-    });
+  Future<void> _actions(
+    BuildContext context,
+    CcbMobileLocalizations strings,
+  ) async {
+    final result = await showCupertinoModalPopup<VoidCallback>(
+      context: context,
+      builder: (sheet) {
+        Widget action(String key, String title, VoidCallback callback) =>
+            CupertinoActionSheetAction(
+              key: ValueKey(key),
+              onPressed: () => Navigator.pop(sheet, callback),
+              child: Text(title),
+            );
+        return CupertinoActionSheet(
+          title: Text(view.project.displayName),
+          actions: [
+            if (onOpenProviderControl != null)
+              action(
+                'agent-provider-control-action',
+                strings.providerControl,
+                onOpenProviderControl!,
+              ),
+            if (onRefreshConversation != null)
+              action(
+                'agent-conversation-refresh-action',
+                strings.refreshConversation,
+                onRefreshConversation!,
+              ),
+            action(
+              'connection-details-action',
+              strings.diagnostics,
+              onOpenConnectionDetails,
+            ),
+          ],
+          cancelButton: CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(sheet),
+            child: Text(strings.cancel),
+          ),
+        );
+      },
+    );
     if (context.mounted) result?.call();
   }
 }

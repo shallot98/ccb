@@ -52,13 +52,22 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
         onRefresh: onRefreshProjects,
         onTerminal: onOpenTerminal,
         onSettings: onOpenSettings,
-        summary: Row(children: [
-          Flexible(child: Text(strings.hostsOnline(result.onlineHostCount, result.hostCount),
-            key: const ValueKey('multi-host-project-list-summary'),
-            style: Theme.of(context).textTheme.bodySmall)),
-          if (result.catalogs.any((catalog) => catalog.pending))
-            const CupertinoActivityIndicator(key: ValueKey('multi-host-project-list-progress'), radius: 7),
-        ]),
+        summary: Row(
+          children: [
+            Flexible(
+              child: Text(
+                strings.hostsOnline(result.onlineHostCount, result.hostCount),
+                key: const ValueKey('multi-host-project-list-summary'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            if (result.catalogs.any((catalog) => catalog.pending))
+              const CupertinoActivityIndicator(
+                key: ValueKey('multi-host-project-list-progress'),
+                radius: 7,
+              ),
+          ],
+        ),
         rows: (query) => _buildBody(strings, query: query),
       );
     }
@@ -90,14 +99,12 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(
-                                context,
-                              ).textTheme.bodySmall?.copyWith(
-                                color:
-                                    Theme.of(
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
                                       context,
                                     ).colorScheme.onSurfaceVariant,
-                              ),
+                                  ),
                             ),
                           ),
                           // A host that has not answered yet is not counted as
@@ -156,16 +163,17 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
     if (result.groups.isEmpty) {
       return Center(
         key: const ValueKey('multi-host-project-list-empty'),
-        child:
-            pending
-                ? const CircularProgressIndicator()
-                : Text(strings.noCcbProjectsFound),
+        child: pending
+            ? const CircularProgressIndicator()
+            : Text(strings.noCcbProjectsFound),
       );
     }
     final rows = _buildRows(query);
     if (rows.isEmpty) return Center(child: Text(strings.noCcbProjectsFound));
     return ListView.separated(
-      keyboardDismissBehavior: usesIosWorkspace ? ScrollViewKeyboardDismissBehavior.onDrag : ScrollViewKeyboardDismissBehavior.manual,
+      keyboardDismissBehavior: usesIosWorkspace
+          ? ScrollViewKeyboardDismissBehavior.onDrag
+          : ScrollViewKeyboardDismissBehavior.manual,
       key: const ValueKey('multi-host-project-list'),
       itemCount: rows.length,
       // Project rows inside one computer stay divided, while a new host section
@@ -196,8 +204,11 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
             if (usesIosWorkspace) {
               return IosProjectRow(
                 key: ValueKey('multi-host-project-open-${entry.key}'),
-                project: entry.project, unread: unreadProjectIds.contains(entry.project.id),
-                working: entry.project.hasWorkingAgents || workingProjectIds.contains(entry.project.id),
+                project: entry.project,
+                unread: unreadProjectIds.contains(entry.project.id),
+                working:
+                    entry.project.hasWorkingAgents ||
+                    workingProjectIds.contains(entry.project.id),
                 onOpen: () => onOpenProject(entry),
               );
             }
@@ -223,14 +234,18 @@ class ProjectHomeMultiHostProjectListHost extends StatelessWidget {
   List<_MultiHostRow> _buildRows(String query) {
     return [
       for (final group in result.groups)
-        if (query.isEmpty || group.entries.any((entry) => projectMatches(entry.project, query))) ...[
-        _MultiHostRow.header(group),
-        if (group.isEmpty)
-          _MultiHostRow.placeholder(group)
-        else
-          for (final entry in group.entries)
-            if (projectMatches(entry.project, query)) _MultiHostRow.project(group: group, entry: entry),
-      ],
+        if (query.isEmpty ||
+            group.entries.any(
+              (entry) => projectMatches(entry.project, query),
+            )) ...[
+          _MultiHostRow.header(group),
+          if (group.isEmpty)
+            _MultiHostRow.placeholder(group)
+          else
+            for (final entry in group.entries)
+              if (projectMatches(entry.project, query))
+                _MultiHostRow.project(group: group, entry: entry),
+        ],
     ];
   }
 }
@@ -420,7 +435,11 @@ class _HostGroupHeader extends StatelessWidget {
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             iconSize: 18,
             color: colorScheme.onSurfaceVariant,
-            icon: Icon(usesIosWorkspace ? CupertinoIcons.pencil : Icons.drive_file_rename_outline),
+            icon: Icon(
+              usesIosWorkspace
+                  ? CupertinoIcons.pencil
+                  : Icons.drive_file_rename_outline,
+            ),
           ),
         ],
       ),
@@ -470,12 +489,11 @@ class _HostGroupPlaceholder extends StatelessWidget {
     final theme = Theme.of(context);
     final strings = CcbMobileLocalizations.of(context);
     final catalog = group.catalog;
-    final label =
-        catalog.offline
-            ? strings.hostOffline
-            : catalog.pending
-            ? strings.hostConnecting
-            : strings.hostNoProjects;
+    final label = catalog.offline
+        ? strings.hostOffline
+        : catalog.pending
+        ? strings.hostConnecting
+        : strings.hostNoProjects;
     return Padding(
       key: ValueKey('multi-host-group-placeholder-${group.key}'),
       padding: const EdgeInsets.fromLTRB(24, 4, 16, 12),

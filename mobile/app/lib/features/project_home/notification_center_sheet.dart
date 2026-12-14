@@ -1,5 +1,7 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../app/ios_theme.dart';
 import '../../models/ccb_notification.dart';
 import 'project_home_notification_target.dart' as notification_target;
 
@@ -27,7 +29,11 @@ class NotificationCenterSheet extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.notifications_active),
+                  Icon(
+                    usesIosWorkspace
+                        ? CupertinoIcons.bell_fill
+                        : Icons.notifications_active,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text('Notifications', style: textTheme.titleLarge),
@@ -45,8 +51,8 @@ class NotificationCenterSheet extends StatelessWidget {
                 Expanded(
                   child: ListView.separated(
                     itemCount: notifications.length,
-                    separatorBuilder:
-                        (context, index) => const Divider(height: 1),
+                    separatorBuilder: (context, index) =>
+                        const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final notification = notifications[index];
                       return ListTile(

@@ -64,14 +64,11 @@ class _AgentTerminalPaneState extends State<AgentTerminalPane> {
       openSession: (geometry) {
         final request =
             widget.gatewayTerminal || transport is GatewayTerminalTransport
-                ? TerminalOpenRequest.gateway(
-                  target: widget.target,
-                  geometry: geometry,
-                )
-                : TerminalOpenRequest(
-                  target: widget.target,
-                  geometry: geometry,
-                );
+            ? TerminalOpenRequest.gateway(
+                target: widget.target,
+                geometry: geometry,
+              )
+            : TerminalOpenRequest(target: widget.target, geometry: geometry);
         return transport.open(request);
       },
       showHeader: widget.showHeader,
@@ -97,12 +94,11 @@ class AgentTerminalPaneModel {
     required CcbProjectView view,
     required CcbTerminalTarget target,
   }) {
-    final attachCommand =
-        target.hasDirectTmuxAttachEvidence
-            ? TmuxCommandBuilder.shellCommand(
-              TmuxCommandBuilder.forTarget(target).attachSession(),
-            )
-            : 'gateway terminal stream ${target.projectId}/${target.agent ?? target.window ?? 'terminal'}';
+    final attachCommand = target.hasDirectTmuxAttachEvidence
+        ? TmuxCommandBuilder.shellCommand(
+            TmuxCommandBuilder.forTarget(target).attachSession(),
+          )
+        : 'gateway terminal stream ${target.projectId}/${target.agent ?? target.window ?? 'terminal'}';
     return AgentTerminalPaneModel(
       view: view,
       target: target,
@@ -299,10 +295,9 @@ class _LiveTerminalPaneState extends State<LiveTerminalPane>
     )..addListener(_handleTerminalScrollChanged);
     _viewport = TerminalViewport(
       geometry: _lastGeometry,
-      resizePolicy:
-          widget.sourcePaneMirror
-              ? TerminalResizePolicy.fixedSource
-              : TerminalResizePolicy.client,
+      resizePolicy: widget.sourcePaneMirror
+          ? TerminalResizePolicy.fixedSource
+          : TerminalResizePolicy.client,
     );
     _terminal = Terminal(
       maxLines: 4000,
@@ -383,10 +378,9 @@ class _LiveTerminalPaneState extends State<LiveTerminalPane>
         },
       ),
     );
-    final future =
-        resetReconnect
-            ? rawFuture
-            : rawFuture.catchError((_) => Completer<TerminalSession>().future);
+    final future = resetReconnect
+        ? rawFuture
+        : rawFuture.catchError((_) => Completer<TerminalSession>().future);
     setState(() {
       _sessionFuture = future;
     });
@@ -820,10 +814,9 @@ class _LiveTerminalPaneState extends State<LiveTerminalPane>
       _failTerminalReconnect(failure);
       return;
     }
-    final attemptIndex =
-        _autoReconnectAttempt < _autoReconnectBackoff.length
-            ? _autoReconnectAttempt
-            : _autoReconnectBackoff.length - 1;
+    final attemptIndex = _autoReconnectAttempt < _autoReconnectBackoff.length
+        ? _autoReconnectAttempt
+        : _autoReconnectBackoff.length - 1;
     final delay = _autoReconnectBackoff[attemptIndex];
     if (_autoReconnectAttempt < _autoReconnectBackoff.length - 1) {
       _autoReconnectAttempt += 1;
@@ -1020,8 +1013,8 @@ class _LiveTerminalPaneState extends State<LiveTerminalPane>
                             onEscape: () => _sendKey(const [27], 'Esc'),
                             onTab: () => _sendKey(const [9], 'Tab'),
                             onEnter: () => _sendKey(const [13], 'Enter'),
-                            onBackspace:
-                                () => _sendKey(const [127], 'Backspace'),
+                            onBackspace: () =>
+                                _sendKey(const [127], 'Backspace'),
                             onCtrlA: () => _sendKey(const [1], 'Ctrl-A'),
                             onCtrlC: () => _sendKey(const [3], 'Ctrl-C'),
                             onCtrlD: () => _sendKey(const [4], 'Ctrl-D'),
@@ -1032,28 +1025,21 @@ class _LiveTerminalPaneState extends State<LiveTerminalPane>
                             onCtrlR: () => _sendKey(const [18], 'Ctrl-R'),
                             onCtrlW: () => _sendKey(const [23], 'Ctrl-W'),
                             onCtrlZ: () => _sendKey(const [26], 'Ctrl-Z'),
-                            onDelete:
-                                () =>
-                                    _sendKey(const [27, 91, 51, 126], 'Delete'),
+                            onDelete: () =>
+                                _sendKey(const [27, 91, 51, 126], 'Delete'),
                             onHome: () => _sendKey(const [27, 91, 72], 'Home'),
                             onEnd: () => _sendKey(const [27, 91, 70], 'End'),
-                            onPageUp:
-                                () =>
-                                    _sendKey(const [27, 91, 53, 126], 'PageUp'),
-                            onPageDown:
-                                () => _sendKey(const [
-                                  27,
-                                  91,
-                                  54,
-                                  126,
-                                ], 'PageDown'),
-                            onArrowLeft:
-                                () => _sendKey(const [27, 91, 68], 'Left'),
+                            onPageUp: () =>
+                                _sendKey(const [27, 91, 53, 126], 'PageUp'),
+                            onPageDown: () =>
+                                _sendKey(const [27, 91, 54, 126], 'PageDown'),
+                            onArrowLeft: () =>
+                                _sendKey(const [27, 91, 68], 'Left'),
                             onArrowUp: () => _sendKey(const [27, 91, 65], 'Up'),
-                            onArrowDown:
-                                () => _sendKey(const [27, 91, 66], 'Down'),
-                            onArrowRight:
-                                () => _sendKey(const [27, 91, 67], 'Right'),
+                            onArrowDown: () =>
+                                _sendKey(const [27, 91, 66], 'Down'),
+                            onArrowRight: () =>
+                                _sendKey(const [27, 91, 67], 'Right'),
                           ),
                         ),
                       ),
@@ -1138,19 +1124,18 @@ class AgentTerminalHeader extends StatelessWidget {
         leading: const Icon(Icons.terminal),
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing:
-            onReconnect == null
-                ? Text(
-                  trailing,
-                  key: const ValueKey('terminal-connection-status'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                )
-                : TextButton(
-                  key: const ValueKey('terminal-header-reconnect'),
-                  onPressed: onReconnect,
-                  child: Text(trailing),
-                ),
+        trailing: onReconnect == null
+            ? Text(
+                trailing,
+                key: const ValueKey('terminal-connection-status'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              )
+            : TextButton(
+                key: const ValueKey('terminal-header-reconnect'),
+                onPressed: onReconnect,
+                child: Text(trailing),
+              ),
       ),
     );
   }
@@ -1225,16 +1210,17 @@ class _TerminalControlToolbarState extends State<TerminalControlToolbar> {
     final preferences =
         CcbTerminalShortcutPreferencesScope.maybeOf(context)?.preferences ??
         CcbTerminalShortcutPreferences.defaults;
-    final shortcutWidgets =
-        preferences.enabledInOrder.map(_configuredKey).toList();
-    final firstRowLength =
-        shortcutWidgets.length > 7 ? 7 : shortcutWidgets.length;
+    final shortcutWidgets = preferences.enabledInOrder
+        .map(_configuredKey)
+        .toList();
+    final firstRowLength = shortcutWidgets.length > 7
+        ? 7
+        : shortcutWidgets.length;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width =
-            _expanded && constraints.hasBoundedWidth
-                ? constraints.maxWidth
-                : 48.0;
+        final width = _expanded && constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : 48.0;
         return AnimatedSize(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
@@ -1243,50 +1229,48 @@ class _TerminalControlToolbarState extends State<TerminalControlToolbar> {
             width: width,
             child: Material(
               key: const ValueKey('terminal-shortcut-surface'),
-              color:
-                  _expanded
-                      ? colorScheme.surface.withValues(alpha: 0.92)
-                      : Colors.transparent,
+              color: _expanded
+                  ? colorScheme.surface.withValues(alpha: 0.92)
+                  : Colors.transparent,
               elevation: _expanded && !usesIosWorkspace ? 4 : 0,
-              borderRadius: BorderRadius.circular(usesIosWorkspace && _expanded ? 14 : 24),
+              borderRadius: BorderRadius.circular(
+                usesIosWorkspace && _expanded ? 14 : 24,
+              ),
               clipBehavior: Clip.antiAlias,
               child: Padding(
-                padding:
-                    _expanded
-                        ? const EdgeInsets.symmetric(horizontal: 4, vertical: 3)
-                        : EdgeInsets.zero,
-                child:
-                    _expanded
-                        ? Column(
-                          key: const ValueKey('terminal-shortcuts-panel'),
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _TerminalShortcutRow(
-                              children: [
-                                _shortcutToggle(),
-                                _TerminalShortcutIconButton(
-                                  key: const ValueKey(
-                                    'terminal-key-latest-output',
-                                  ),
-                                  tooltip: 'Latest output',
-                                  enabled: true,
-                                  onPressed: widget.onLatestOutput,
-                                  icon: Icons.vertical_align_bottom,
+                padding: _expanded
+                    ? const EdgeInsets.symmetric(horizontal: 4, vertical: 3)
+                    : EdgeInsets.zero,
+                child: _expanded
+                    ? Column(
+                        key: const ValueKey('terminal-shortcuts-panel'),
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _TerminalShortcutRow(
+                            children: [
+                              _shortcutToggle(),
+                              _TerminalShortcutIconButton(
+                                key: const ValueKey(
+                                  'terminal-key-latest-output',
                                 ),
-                                ...shortcutWidgets.take(firstRowLength),
-                              ],
-                            ),
-                            if (shortcutWidgets.length > firstRowLength)
-                              _TerminalShortcutRow(
-                                children:
-                                    shortcutWidgets
-                                        .skip(firstRowLength)
-                                        .toList(),
+                                tooltip: 'Latest output',
+                                enabled: true,
+                                onPressed: widget.onLatestOutput,
+                                icon: Icons.vertical_align_bottom,
                               ),
-                          ],
-                        )
-                        : _shortcutToggle(),
+                              ...shortcutWidgets.take(firstRowLength),
+                            ],
+                          ),
+                          if (shortcutWidgets.length > firstRowLength)
+                            _TerminalShortcutRow(
+                              children: shortcutWidgets
+                                  .skip(firstRowLength)
+                                  .toList(),
+                            ),
+                        ],
+                      )
+                    : _shortcutToggle(),
               ),
             ),
           ),
@@ -1300,11 +1284,15 @@ class _TerminalControlToolbarState extends State<TerminalControlToolbar> {
       opacity: _expanded ? 0.9 : 0.62,
       child: IconButton.filledTonal(
         key: const ValueKey('terminal-shortcuts-toggle'),
-        tooltip:
-            _expanded ? 'Hide terminal shortcuts' : 'Show terminal shortcuts',
+        tooltip: _expanded
+            ? 'Hide terminal shortcuts'
+            : 'Show terminal shortcuts',
         onPressed: () => setState(() => _expanded = !_expanded),
-        icon: Icon(usesIosWorkspace ? (_expanded ? CupertinoIcons.xmark : CupertinoIcons.keyboard)
-            : (_expanded ? Icons.close : Icons.add)),
+        icon: Icon(
+          usesIosWorkspace
+              ? (_expanded ? CupertinoIcons.xmark : CupertinoIcons.keyboard)
+              : (_expanded ? Icons.close : Icons.add),
+        ),
       ),
     );
   }
@@ -1447,8 +1435,12 @@ class _ToolbarTextButton extends StatelessWidget {
     return TextButton(
       onPressed: enabled ? onPressed : null,
       style: TextButton.styleFrom(
-        foregroundColor: usesIosWorkspace ? Theme.of(context).colorScheme.onSurface : null,
-        textStyle: usesIosWorkspace ? const TextStyle(fontFamily: 'Menlo', fontSize: 14) : null,
+        foregroundColor: usesIosWorkspace
+            ? Theme.of(context).colorScheme.onSurface
+            : null,
+        textStyle: usesIosWorkspace
+            ? const TextStyle(fontFamily: 'Menlo', fontSize: 14)
+            : null,
         minimumSize: const Size(44, 36),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,

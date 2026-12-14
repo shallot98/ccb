@@ -83,28 +83,31 @@ class ConversationBubble extends StatelessWidget {
           item: item,
           contentLoader: contentLoader,
           onOpenArtifactActions: (fileId) {
-            final attachment =
-                item.attachments.where((a) => a.fileId == fileId).firstOrNull;
+            final attachment = item.attachments
+                .where((a) => a.fileId == fileId)
+                .firstOrNull;
             if (attachment == null) {
               return;
             }
             _showConversationAttachmentActions(
               context,
               attachment: attachment,
-              onDownload:
-                  onDownloadAttachment == null
-                      ? null
-                      : () => onDownloadAttachment!(attachment),
-              onOpen:
-                  onOpenAttachment == null
-                      ? null
-                      : () => onOpenAttachment!(attachment),
+              onDownload: onDownloadAttachment == null
+                  ? null
+                  : () => onDownloadAttachment!(attachment),
+              onOpen: onOpenAttachment == null
+                  ? null
+                  : () => onOpenAttachment!(attachment),
             );
           },
         );
-    final plainResponse = usesIosWorkspace && !isUser && !ccbWorkspaceBackgroundEnabled(context);
-    final bubbleColor = isUser ? colorScheme.primaryContainer :
-        plainResponse ? colorScheme.surface : colorScheme.surfaceContainerLow;
+    final plainResponse =
+        usesIosWorkspace && !isUser && !ccbWorkspaceBackgroundEnabled(context);
+    final bubbleColor = isUser
+        ? colorScheme.primaryContainer
+        : plainResponse
+        ? colorScheme.surface
+        : colorScheme.surfaceContainerLow;
     final borderColor = switch (item.state) {
       CcbConversationDeliveryState.failed => colorScheme.error,
       CcbConversationDeliveryState.unconfirmed => colorScheme.tertiary,
@@ -113,35 +116,36 @@ class ConversationBubble extends StatelessWidget {
       _ => colorScheme.outlineVariant,
     };
     final borderWidth = showWorking ? 2.4 : 1.0;
-    final visibleState =
-        item.state == CcbConversationDeliveryState.sent ? null : item.state;
-    final metadataColor =
-        isUser
-            ? colorScheme.onPrimaryContainer.withValues(alpha: 0.72)
-            : colorScheme.onSurfaceVariant;
-    final attachmentList =
-        item.attachments.isEmpty
-            ? null
-            : ConversationAttachmentList(
-              item: item,
-              onDownloadAttachment: onDownloadAttachment,
-              onOpenAttachment: onOpenAttachment,
-              downloadingAttachmentIds: downloadingAttachmentIds,
-              downloadedAttachmentIds: downloadedAttachmentIds,
-            );
-    final bodyWithAttachments =
-        attachmentList == null
-            ? body
-            : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [body, const SizedBox(height: 6), attachmentList],
-            );
+    final visibleState = item.state == CcbConversationDeliveryState.sent
+        ? null
+        : item.state;
+    final metadataColor = isUser
+        ? colorScheme.onPrimaryContainer.withValues(alpha: 0.72)
+        : colorScheme.onSurfaceVariant;
+    final attachmentList = item.attachments.isEmpty
+        ? null
+        : ConversationAttachmentList(
+            item: item,
+            onDownloadAttachment: onDownloadAttachment,
+            onOpenAttachment: onOpenAttachment,
+            downloadingAttachmentIds: downloadingAttachmentIds,
+            downloadedAttachmentIds: downloadedAttachmentIds,
+          );
+    final bodyWithAttachments = attachmentList == null
+        ? body
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [body, const SizedBox(height: 6), attachmentList],
+          );
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: usesIosWorkspace && isUser
-            ? (MediaQuery.sizeOf(context).width * 0.86).clamp(0.0, 720.0) : 720),
+        constraints: BoxConstraints(
+          maxWidth: usesIosWorkspace && isUser
+              ? (MediaQuery.sizeOf(context).width * 0.86).clamp(0.0, 720.0)
+              : 720,
+        ),
         child: Semantics(
           container: true,
           hint: showWorking ? strings.executionStatus('Working') : null,
@@ -152,7 +156,11 @@ class ConversationBubble extends StatelessWidget {
             borderColor: borderColor,
             borderWidth: borderWidth,
             child: Padding(
-              padding: usesIosWorkspace ? EdgeInsets.symmetric(horizontal: isUser ? 15 : 8, vertical: 12)
+              padding: usesIosWorkspace
+                  ? EdgeInsets.symmetric(
+                      horizontal: isUser ? 15 : 8,
+                      vertical: 12,
+                    )
                   : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,10 +183,16 @@ class ConversationBubble extends StatelessWidget {
                                 Flexible(
                                   child: Text(
                                     conversationDisplayTitle(item),
-                                    style:
-                                        usesIosWorkspace ? Theme.of(context).textTheme.bodySmall?.copyWith(
-                                          fontWeight: FontWeight.w600, color: metadataColor)
-                                          : Theme.of(context).textTheme.titleSmall,
+                                    style: usesIosWorkspace
+                                        ? Theme.of(
+                                            context,
+                                          ).textTheme.bodySmall?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: metadataColor,
+                                          )
+                                        : Theme.of(
+                                            context,
+                                          ).textTheme.titleSmall,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -205,8 +219,10 @@ class ConversationBubble extends StatelessWidget {
                                     ),
                                     // OMP's native status bar owns the run clock;
                                     // message timestamps include queue/history time.
-                                    startedAt: item.source == 'provider_native/omp'
-                                        ? null : item.startedAt ?? item.sentAt,
+                                    startedAt:
+                                        item.source == 'provider_native/omp'
+                                        ? null
+                                        : item.startedAt ?? item.sentAt,
                                   ),
                                 ],
                               ],
@@ -217,7 +233,8 @@ class ConversationBubble extends StatelessWidget {
                               key: ValueKey('conversation-state-${item.id}'),
                               state: visibleState,
                               collab: item.source == 'mobile/collab',
-                              needsReview: item.deliveryReason == 'needs_review',
+                              needsReview:
+                                  item.deliveryReason == 'needs_review',
                             ),
                           if (collapsible)
                             IconButton(
@@ -228,10 +245,9 @@ class ConversationBubble extends StatelessWidget {
                                 width: 32,
                                 height: 32,
                               ),
-                              tooltip:
-                                  expanded
-                                      ? strings.collapseMessage
-                                      : strings.expandMessage,
+                              tooltip: expanded
+                                  ? strings.collapseMessage
+                                  : strings.expandMessage,
                               onPressed: _toggleExpanded,
                               icon: Icon(
                                 expanded
@@ -370,10 +386,11 @@ class _ConversationBubbleSurfaceState
   Widget _buildMaterial(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final surfaceColor = ccbWorkspaceSurfaceColor(context, widget.color);
-    final borderSide =
-        widget.isWorking && usesIosWorkspace ? BorderSide.none : widget.isWorking
-            ? conversationWorkingBubbleBorderSide(colorScheme)
-            : BorderSide(color: widget.borderColor, width: widget.borderWidth);
+    final borderSide = widget.isWorking && usesIosWorkspace
+        ? BorderSide.none
+        : widget.isWorking
+        ? conversationWorkingBubbleBorderSide(colorScheme)
+        : BorderSide(color: widget.borderColor, width: widget.borderWidth);
     return Material(
       key: ValueKey('conversation-item-${widget.itemId}'),
       color: surfaceColor,
@@ -518,10 +535,10 @@ double conversationBodyViewportMaxHeight(
 }) {
   final baseHeight =
       timelineViewportHeight != null &&
-              timelineViewportHeight.isFinite &&
-              timelineViewportHeight > 0
-          ? timelineViewportHeight
-          : screenSize.height;
+          timelineViewportHeight.isFinite &&
+          timelineViewportHeight > 0
+      ? timelineViewportHeight
+      : screenSize.height;
   if (baseHeight <= _minLimitedConversationBodyHeight) {
     return baseHeight;
   }
@@ -593,8 +610,8 @@ class _ConversationBodyViewportState extends State<ConversationBodyViewport> {
     if (_activePointer != event.pointer) {
       return;
     }
-    final tracker =
-        _velocityTracker?..addPosition(event.timeStamp, event.position);
+    final tracker = _velocityTracker
+      ?..addPosition(event.timeStamp, event.position);
     if (_didHandoffToTimeline && tracker != null) {
       continueConversationBodyBoundaryFling(
         tracker.getVelocity().pixelsPerSecond.dy,
@@ -796,14 +813,12 @@ class ConversationAttachmentList extends StatelessWidget {
         for (final attachment in item.attachments)
           ConversationAttachmentChip(
             attachment: _withDownloadState(attachment),
-            onDownload:
-                onDownloadAttachment == null
-                    ? null
-                    : () => onDownloadAttachment!(attachment),
-            onOpen:
-                onOpenAttachment == null
-                    ? null
-                    : () => onOpenAttachment!(attachment),
+            onDownload: onDownloadAttachment == null
+                ? null
+                : () => onDownloadAttachment!(attachment),
+            onOpen: onOpenAttachment == null
+                ? null
+                : () => onOpenAttachment!(attachment),
           ),
       ],
     );
@@ -851,49 +866,45 @@ class ConversationAttachmentChip extends StatelessWidget {
       label.write(' - $errorMessage');
     }
     return Tooltip(
-      message:
-          failed
-              ? errorMessage ?? ''
-              : downloaded
-              ? strings.openAttachment
-              : strings.downloadAttachment,
+      message: failed
+          ? errorMessage ?? ''
+          : downloaded
+          ? strings.openAttachment
+          : strings.downloadAttachment,
       child: InkWell(
         key: ValueKey('conversation-attachment-chip-${attachment.fileId}'),
         borderRadius: BorderRadius.circular(16),
-        onTap:
-            busy || (onDownload == null && onOpen == null)
-                ? null
-                : () => _showAttachmentActions(context),
-        onLongPress:
-            busy || (onDownload == null && onOpen == null)
-                ? null
-                : () => _showAttachmentActions(context),
+        onTap: busy || (onDownload == null && onOpen == null)
+            ? null
+            : () => _showAttachmentActions(context),
+        onLongPress: busy || (onDownload == null && onOpen == null)
+            ? null
+            : () => _showAttachmentActions(context),
         child: Chip(
-          avatar:
-              busy
-                  ? SizedBox.square(
-                    key: ValueKey(
-                      'agent-attachment-progress-${attachment.fileId}',
-                    ),
-                    dimension: 16,
-                    child: const CircularProgressIndicator(strokeWidth: 2),
-                  )
-                  : Icon(
-                    key: ValueKey(
-                      downloaded
-                          ? 'conversation-attachment-open-${attachment.fileId}'
-                          : 'conversation-attachment-download-${attachment.fileId}',
-                    ),
-                    failed
-                        ? Icons.error_outline
-                        : downloaded
-                        ? Icons.folder_open
-                        : attachment.isImage
-                        ? Icons.image_outlined
-                        : Icons.description_outlined,
-                    color: failed ? theme.colorScheme.error : null,
-                    size: 16,
+          avatar: busy
+              ? SizedBox.square(
+                  key: ValueKey(
+                    'agent-attachment-progress-${attachment.fileId}',
                   ),
+                  dimension: 16,
+                  child: const CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  key: ValueKey(
+                    downloaded
+                        ? 'conversation-attachment-open-${attachment.fileId}'
+                        : 'conversation-attachment-download-${attachment.fileId}',
+                  ),
+                  failed
+                      ? Icons.error_outline
+                      : downloaded
+                      ? Icons.folder_open
+                      : attachment.isImage
+                      ? Icons.image_outlined
+                      : Icons.description_outlined,
+                  color: failed ? theme.colorScheme.error : null,
+                  size: 16,
+                ),
           label: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 220),
             child: Text(label.toString(), overflow: TextOverflow.ellipsis),
@@ -937,13 +948,12 @@ void _showConversationAttachmentActions(
               ),
               leading: const Icon(Icons.download),
               title: Text(strings.downloadAttachment),
-              onTap:
-                  download == null
-                      ? null
-                      : () {
-                        Navigator.of(context).pop();
-                        download();
-                      },
+              onTap: download == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      download();
+                    },
             ),
             ListTile(
               key: ValueKey(
@@ -951,13 +961,12 @@ void _showConversationAttachmentActions(
               ),
               leading: const Icon(Icons.open_in_new),
               title: Text(strings.openAttachment),
-              onTap:
-                  open == null
-                      ? null
-                      : () {
-                        Navigator.of(context).pop();
-                        open();
-                      },
+              onTap: open == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      open();
+                    },
             ),
             ListTile(
               key: ValueKey(

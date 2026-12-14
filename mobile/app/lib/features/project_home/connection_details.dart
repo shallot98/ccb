@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../app/ios_theme.dart';
 import '../../app/runtime_mode.dart';
 import '../../models/ccb_project_lifecycle.dart';
 import '../../models/ccb_project_view.dart';
@@ -68,7 +70,7 @@ class ConnectionDetailsPanel extends StatelessWidget {
       initiallyExpanded: initiallyExpanded,
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
-      leading: const Icon(Icons.tune),
+      leading: Icon(usesIosWorkspace ? CupertinoIcons.wrench : Icons.tune),
       title: const Text('Diagnostics'),
       subtitle: Text(
         '${view.project.displayName} / ${view.agents.length} agents',
@@ -76,7 +78,9 @@ class ConnectionDetailsPanel extends StatelessWidget {
       children: [
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.folder_open),
+          leading: Icon(
+            usesIosWorkspace ? CupertinoIcons.folder : Icons.folder_open,
+          ),
           title: const Text('Project'),
           subtitle: Text(view.project.displayName),
         ),

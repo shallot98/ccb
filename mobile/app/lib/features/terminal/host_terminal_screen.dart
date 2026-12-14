@@ -54,11 +54,10 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
 
   void _addTerminal() {
     final strings = CcbMobileLocalizations.of(context);
-    final nextSlot =
-        List<int>.generate(
-          widget.maxSessions,
-          (index) => index + 1,
-        ).where((slot) => !_slots.contains(slot)).firstOrNull;
+    final nextSlot = List<int>.generate(
+      widget.maxSessions,
+      (index) => index + 1,
+    ).where((slot) => !_slots.contains(slot)).firstOrNull;
     if (nextSlot == null) {
       ScaffoldMessenger.of(
         context,
@@ -73,23 +72,20 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
     final slot = _selectedSlot;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text(strings.closeTerminal),
-            content: Text(
-              strings.closeTerminalQuestion(strings.shellName(slot)),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(strings.cancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(strings.close),
-              ),
-            ],
+      builder: (context) => AlertDialog(
+        title: Text(strings.closeTerminal),
+        content: Text(strings.closeTerminalQuestion(strings.shellName(slot))),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(strings.cancel),
           ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(strings.close),
+          ),
+        ],
+      ),
     );
     if (confirmed != true || !mounted) {
       return;
@@ -146,23 +142,28 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
       key: const ValueKey('host-terminal-screen'),
       backgroundColor: hasBackground ? Colors.transparent : null,
       appBar: AppBar(
-        backgroundColor:
-            hasBackground
-                ? Theme.of(context).colorScheme.surface.withValues(alpha: 0.86)
-                : null,
+        backgroundColor: hasBackground
+            ? Theme.of(context).colorScheme.surface.withValues(alpha: 0.86)
+            : null,
         title: Text(strings.computerTerminal),
         actions: [
           IconButton(
             key: const ValueKey('host-terminal-add'),
             tooltip: strings.newTerminal,
             onPressed: _slots.length < widget.maxSessions ? _addTerminal : null,
-            icon: Icon(usesIosWorkspace ? CupertinoIcons.plus : Icons.add_box_outlined),
+            icon: Icon(
+              usesIosWorkspace ? CupertinoIcons.plus : Icons.add_box_outlined,
+            ),
           ),
           IconButton(
             key: const ValueKey('host-terminal-close'),
             tooltip: strings.closeTerminal,
             onPressed: _closeCurrentTerminal,
-            icon: Icon(usesIosWorkspace ? CupertinoIcons.xmark_circle : Icons.delete_outline),
+            icon: Icon(
+              usesIosWorkspace
+                  ? CupertinoIcons.xmark_circle
+                  : Icons.delete_outline,
+            ),
           ),
         ],
         bottom: TabBar(
@@ -174,7 +175,9 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
             for (final slot in _slots)
               Tab(
                 key: ValueKey('host-terminal-tab-$slot'),
-                icon: usesIosWorkspace ? null : const Icon(Icons.terminal, size: 18),
+                icon: usesIosWorkspace
+                    ? null
+                    : const Icon(Icons.terminal, size: 18),
                 text: strings.shellName(slot),
               ),
           ],
@@ -197,14 +200,13 @@ class _HostTerminalScreenState extends State<HostTerminalScreen>
                 slot,
                 LiveTerminalPaneController.new,
               ),
-              openSession:
-                  (geometry) => widget.transport.openHostTerminal(
-                    HostTerminalOpenRequest(
-                      clientSessionId: _slotId(slot),
-                      displayName: strings.shellName(slot),
-                      geometry: geometry,
-                    ),
-                  ),
+              openSession: (geometry) => widget.transport.openHostTerminal(
+                HostTerminalOpenRequest(
+                  clientSessionId: _slotId(slot),
+                  displayName: strings.shellName(slot),
+                  geometry: geometry,
+                ),
+              ),
             ),
         ],
       ),

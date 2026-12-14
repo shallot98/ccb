@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+import '../../app/ios_theme.dart';
 
 import '../../l10n/ccb_mobile_localizations.dart';
 import '../../models/ccb_agent.dart';
@@ -212,11 +215,11 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
   Future<void> _selectModel(CcbProviderModel model) async {
     final thinking =
         model.id == _model && model.reasoningLevels.contains(_thinking)
-            ? _thinking
-            : model.defaultReasoningLevel ??
-                (model.reasoningLevels.isEmpty
-                    ? null
-                    : model.reasoningLevels.first);
+        ? _thinking
+        : model.defaultReasoningLevel ??
+              (model.reasoningLevels.isEmpty
+                  ? null
+                  : model.reasoningLevels.first);
     await _applySelection(model: model.id, thinking: thinking);
   }
 
@@ -248,10 +251,19 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
               for (final option in model.reasoningLevels)
                 ListTile(
                   key: ValueKey('provider-thinking-option-$option'),
-                  leading: const Icon(Icons.psychology_alt_outlined),
+                  leading: Icon(
+                    usesIosWorkspace
+                        ? CupertinoIcons.bolt
+                        : Icons.psychology_alt_outlined,
+                  ),
                   title: Text(strings.providerThinkingOption(option)),
-                  trailing:
-                      option == _thinking ? const Icon(Icons.check) : null,
+                  trailing: option == _thinking
+                      ? Icon(
+                          usesIosWorkspace
+                              ? CupertinoIcons.checkmark
+                              : Icons.check,
+                        )
+                      : null,
                   onTap: () => Navigator.of(context).pop(option),
                 ),
             ],
@@ -300,7 +312,11 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
                 child: Row(
                   children: [
-                    const Icon(Icons.tune),
+                    Icon(
+                      usesIosWorkspace
+                          ? CupertinoIcons.slider_horizontal_3
+                          : Icons.tune,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -323,12 +339,18 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
                       key: const ValueKey('provider-control-refresh'),
                       tooltip: strings.providerRefresh,
                       onPressed: _loading ? null : _load,
-                      icon: const Icon(Icons.refresh),
+                      icon: Icon(
+                        usesIosWorkspace
+                            ? CupertinoIcons.refresh
+                            : Icons.refresh,
+                      ),
                     ),
                     IconButton(
                       tooltip: strings.cancel,
                       onPressed: () => Navigator.of(context).pop(false),
-                      icon: const Icon(Icons.close),
+                      icon: Icon(
+                        usesIosWorkspace ? CupertinoIcons.xmark : Icons.close,
+                      ),
                     ),
                   ],
                 ),
@@ -399,7 +421,9 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
                   controller: _searchController,
                   decoration: InputDecoration(
                     hintText: strings.searchModels,
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: Icon(
+                      usesIosWorkspace ? CupertinoIcons.search : Icons.search,
+                    ),
                     isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),
@@ -410,43 +434,53 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
         ),
         const Divider(height: 1),
         Expanded(
-          child:
-              !details.catalog.modelSelectable
-                  ? const SizedBox.shrink()
-                  : models.isEmpty
-                  ? Center(child: Text(strings.providerNoModels))
-                  : ListView.separated(
-                    key: const ValueKey('provider-model-list'),
-                    itemCount: models.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final model = models[index];
-                      final selected =
-                          model.id == (details.control.activeModel ?? _model);
-                      final pending =
-                          !selected &&
-                          model.id ==
-                              (details.control.pendingModel ??
-                                  (details.control.restartPending
-                                      ? details.control.configuredModel
-                                      : null));
-                      return ListTile(
-                        key: ValueKey('provider-model-option-${model.id}'),
-                        leading: const Icon(Icons.memory_outlined),
-                        title: Text(model.label),
-                        subtitle: _modelSubtitle(model),
-                        trailing:
-                            selected
-                                ? const Icon(Icons.check)
-                                : pending
-                                ? const Icon(Icons.schedule_outlined)
-                                : null,
-                        selected: selected,
-                        enabled: !_saving,
-                        onTap: _saving ? null : () => _selectModel(model),
-                      );
-                    },
-                  ),
+          child: !details.catalog.modelSelectable
+              ? const SizedBox.shrink()
+              : models.isEmpty
+              ? Center(child: Text(strings.providerNoModels))
+              : ListView.separated(
+                  key: const ValueKey('provider-model-list'),
+                  itemCount: models.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final model = models[index];
+                    final selected =
+                        model.id == (details.control.activeModel ?? _model);
+                    final pending =
+                        !selected &&
+                        model.id ==
+                            (details.control.pendingModel ??
+                                (details.control.restartPending
+                                    ? details.control.configuredModel
+                                    : null));
+                    return ListTile(
+                      key: ValueKey('provider-model-option-${model.id}'),
+                      leading: Icon(
+                        usesIosWorkspace
+                            ? CupertinoIcons.square_grid_2x2
+                            : Icons.memory_outlined,
+                      ),
+                      title: Text(model.label),
+                      subtitle: _modelSubtitle(model),
+                      trailing: selected
+                          ? Icon(
+                              usesIosWorkspace
+                                  ? CupertinoIcons.checkmark
+                                  : Icons.check,
+                            )
+                          : pending
+                          ? Icon(
+                              usesIosWorkspace
+                                  ? CupertinoIcons.clock
+                                  : Icons.schedule_outlined,
+                            )
+                          : null,
+                      selected: selected,
+                      enabled: !_saving,
+                      onTap: _saving ? null : () => _selectModel(model),
+                    );
+                  },
+                ),
         ),
         if ((_selectedModel?.reasoningLevels ?? const <String>[]).isNotEmpty ||
             hasUsage ||
@@ -455,12 +489,15 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
           if ((_selectedModel?.reasoningLevels ?? const <String>[]).isNotEmpty)
             ListTile(
               key: const ValueKey('provider-thinking-trigger'),
-              leading: const Icon(Icons.psychology_alt_outlined),
+              leading: Icon(
+                usesIosWorkspace
+                    ? CupertinoIcons.bolt
+                    : Icons.psychology_alt_outlined,
+              ),
               title: Text(strings.providerThinking),
-              subtitle:
-                  _thinking == null
-                      ? null
-                      : Text(strings.providerThinkingOption(_thinking!)),
+              subtitle: _thinking == null
+                  ? null
+                  : Text(strings.providerThinkingOption(_thinking!)),
               trailing: const Icon(Icons.chevron_right),
               enabled: !_saving,
               onTap: _saving ? null : _selectThinking,
@@ -474,13 +511,13 @@ class _ProviderControlSheetState extends State<ProviderControlSheet> {
                 details.control.usage?.contextUtilization == null
                     ? strings.providerUsageDetails
                     : strings.providerContextUsage(
-                      formatTokenCount(
-                        details.control.usage?.contextWindowUsedTokens,
+                        formatTokenCount(
+                          details.control.usage?.contextWindowUsedTokens,
+                        ),
+                        formatTokenCount(
+                          details.control.usage?.contextWindowMaxTokens,
+                        ),
                       ),
-                      formatTokenCount(
-                        details.control.usage?.contextWindowMaxTokens,
-                      ),
-                    ),
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: _showUsage,
@@ -678,7 +715,9 @@ class _ProviderUsageSheetState extends State<_ProviderUsageSheet> {
                     key: const ValueKey('provider-usage-close'),
                     tooltip: strings.cancel,
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
+                    icon: Icon(
+                      usesIosWorkspace ? CupertinoIcons.xmark : Icons.close,
+                    ),
                   ),
                 ],
               ),
@@ -901,7 +940,9 @@ class _ErrorState extends StatelessWidget {
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
+              icon: Icon(
+                usesIosWorkspace ? CupertinoIcons.refresh : Icons.refresh,
+              ),
               label: Text(strings.retry),
             ),
           ],
@@ -983,10 +1024,9 @@ String _friendlyError(CcbMobileLocalizations strings, Object? error) {
 
 String _idempotencyKey() {
   final random = Random.secure();
-  final suffix =
-      List.generate(
-        12,
-        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-      ).join();
+  final suffix = List.generate(
+    12,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
   return 'provider-${DateTime.now().microsecondsSinceEpoch}-$suffix';
 }

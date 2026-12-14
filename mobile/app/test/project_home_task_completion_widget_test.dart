@@ -117,8 +117,8 @@ void main() {
                 defaultTargetPlatform == TargetPlatform.iOS,
             backgroundConnectionPlatform: backgroundConnection,
             gatewayRepositoryFactory: (_) => RecordingGatewayRepository(),
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient: streamClient,
             taskCompletionLocalNotifications:
                 _FakeTaskCompletionLocalNotifications(),
@@ -150,7 +150,9 @@ void main() {
         // intermediate states keeps this test valid once any editable text
         // field in the tree installs its framework lifecycle listener.
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
         await tester.pump();
       }
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -188,8 +190,8 @@ void main() {
             backgroundConnectionEnabled: true,
             backgroundConnectionPlatform: backgroundConnection,
             gatewayRepositoryFactory: (_) => RecordingGatewayRepository(),
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient: streamClient,
             taskCompletionLocalNotifications:
                 _FakeTaskCompletionLocalNotifications(),
@@ -246,10 +248,10 @@ void main() {
             autoActivateStoredProfile: true,
             backgroundConnectionEnabled: true,
             backgroundConnectionPlatform: backgroundConnection,
-            gatewayRepositoryFactory:
-                (_) => _UnavailableProjectListRepository(),
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayRepositoryFactory: (_) =>
+                _UnavailableProjectListRepository(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient:
                 _LifecycleTaskCompletionStreamClient(),
             taskCompletionLocalNotifications:
@@ -287,8 +289,8 @@ void main() {
             profileStore: profileStore,
             autoActivateStoredProfile: true,
             gatewayRepositoryFactory: (_) => RecordingGatewayRepository(),
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient: streamClient,
             taskCompletionLocalNotifications:
                 _FakeTaskCompletionLocalNotifications(),
@@ -341,8 +343,8 @@ void main() {
             profileStore: profileStore,
             autoActivateStoredProfile: true,
             gatewayRepositoryFactory: (_) => RecordingGatewayRepository(),
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient: streamClient,
             taskCompletionLocalNotifications: localNotifications,
             taskCompletionSeenStore: TaskCompletionSeenDedupeStore(
@@ -535,8 +537,8 @@ void main() {
             profileStore: profileStore,
             autoActivateStoredProfile: true,
             gatewayRepositoryFactory: (_) => repository,
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient: streamClient,
             taskCompletionLocalNotifications:
                 _FakeTaskCompletionLocalNotifications(),
@@ -689,8 +691,8 @@ void main() {
             profileStore: profileStore,
             autoActivateStoredProfile: true,
             gatewayRepositoryFactory: (_) => RecordingGatewayRepository(),
-            gatewayTerminalTransportFactory:
-                (_) => RecordingTerminalTransport(),
+            gatewayTerminalTransportFactory: (_) =>
+                RecordingTerminalTransport(),
             taskNotificationStreamClient: streamClient,
             taskCompletionLocalNotifications: localNotifications,
             taskCompletionSeenStore: TaskCompletionSeenDedupeStore(
@@ -1027,8 +1029,9 @@ class _ActivityTransitionGatewayRepository extends RecordingGatewayRepository {
         .firstWhere((agent) => agent['name'] == 'mobile');
     mobile['activity_state'] = idle ? 'idle' : 'active';
     mobile['activity_source'] = 'claude_runtime';
-    mobile['activity_reason'] =
-        idle ? 'claude_pane_idle_prompt' : 'claude_pane_tool_running';
+    mobile['activity_reason'] = idle
+        ? 'claude_pane_idle_prompt'
+        : 'claude_pane_tool_running';
     return CcbProjectView.fromProjectViewPayload(payload);
   }
 

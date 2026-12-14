@@ -85,9 +85,14 @@ class ProjectHomeServerProjectListHost extends StatelessWidget {
         onTerminal: onOpenTerminal,
         onSettings: onOpenSettings,
         rows: (query) {
-          final matches = projects.where((project) => projectMatches(project, query)).toList();
+          final matches = projects
+              .where((project) => projectMatches(project, query))
+              .toList();
           if (matches.isEmpty) {
-            return Center(key: const ValueKey('project-list-empty'), child: Text(strings.noCcbProjectsFound));
+            return Center(
+              key: const ValueKey('project-list-empty'),
+              child: Text(strings.noCcbProjectsFound),
+            );
           }
           return ListView.separated(
             key: const ValueKey('project-list'),
@@ -98,8 +103,11 @@ class ProjectHomeServerProjectListHost extends StatelessWidget {
               final project = matches[index];
               return IosProjectRow(
                 key: ValueKey('project-open-${project.id}'),
-                project: project, unread: unreadProjectIds.contains(project.id),
-                working: project.hasWorkingAgents || workingProjectIds.contains(project.id),
+                project: project,
+                unread: unreadProjectIds.contains(project.id),
+                working:
+                    project.hasWorkingAgents ||
+                    workingProjectIds.contains(project.id),
                 onOpen: () => onOpenProject(project),
               );
             },
@@ -143,32 +151,32 @@ class ProjectHomeServerProjectListHost extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child:
-                    projects.isEmpty
-                        ? Center(
-                          key: const ValueKey('project-list-empty'),
-                          child: Text(strings.noCcbProjectsFound),
-                        )
-                        : ListView.separated(
-                          key: const ValueKey('project-list'),
-                          itemCount: projects.length,
-                          separatorBuilder:
-                              (context, index) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final project = projects[index];
-                            return _ServerProjectListTile(
-                              project: project,
-                              hasUnreadTaskCompletion: unreadProjectIds
-                                  .contains(project.id),
-                              hasWorkingAgents:
-                                  project.hasWorkingAgents ||
-                                  workingProjectIds.contains(project.id),
-                              onOpen: () {
-                                onOpenProject(project);
-                              },
-                            );
-                          },
-                        ),
+                child: projects.isEmpty
+                    ? Center(
+                        key: const ValueKey('project-list-empty'),
+                        child: Text(strings.noCcbProjectsFound),
+                      )
+                    : ListView.separated(
+                        key: const ValueKey('project-list'),
+                        itemCount: projects.length,
+                        separatorBuilder: (context, index) =>
+                            const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final project = projects[index];
+                          return _ServerProjectListTile(
+                            project: project,
+                            hasUnreadTaskCompletion: unreadProjectIds.contains(
+                              project.id,
+                            ),
+                            hasWorkingAgents:
+                                project.hasWorkingAgents ||
+                                workingProjectIds.contains(project.id),
+                            onOpen: () {
+                              onOpenProject(project);
+                            },
+                          );
+                        },
+                      ),
               ),
             ],
           ),
@@ -353,12 +361,11 @@ class _ProjectHomeMobileChatScaffoldHostState
   @override
   Widget build(BuildContext context) {
     final selectedAgent = widget.selectedAgent;
-    final terminalAction =
-        selectedAgent == null
-            ? null
-            : _terminalMode
-            ? _showChat
-            : _showTerminal;
+    final terminalAction = selectedAgent == null
+        ? null
+        : _terminalMode
+        ? _showChat
+        : _showTerminal;
     final hasBackground = ccbWorkspaceBackgroundEnabled(context);
     final scaffold = Scaffold(
       backgroundColor: hasBackground ? Colors.transparent : null,
@@ -453,22 +460,21 @@ class _ProjectHomeMobileChatScaffoldHostState
                     ),
                     TickerMode(
                       enabled: _terminalMode,
-                      child:
-                          _terminalMode && selectedAgent != null
-                              ? AgentTerminalWorkspace(
-                                key: const ValueKey(
-                                  'project-agent-terminal-mode',
-                                ),
-                                repository: widget.repository,
-                                view: widget.view,
-                                agent: selectedAgent,
-                                terminalTransport: widget.terminalTransport,
-                                gatewayTerminal: widget.usePaneInputForMessages,
-                                active: _terminalMode,
-                                onUserScrollDirectionChanged:
-                                    widget.onTimelineScrollDirectionChanged,
-                              )
-                              : const SizedBox.shrink(),
+                      child: _terminalMode && selectedAgent != null
+                          ? AgentTerminalWorkspace(
+                              key: const ValueKey(
+                                'project-agent-terminal-mode',
+                              ),
+                              repository: widget.repository,
+                              view: widget.view,
+                              agent: selectedAgent,
+                              terminalTransport: widget.terminalTransport,
+                              gatewayTerminal: widget.usePaneInputForMessages,
+                              active: _terminalMode,
+                              onUserScrollDirectionChanged:
+                                  widget.onTimelineScrollDirectionChanged,
+                            )
+                          : const SizedBox.shrink(),
                     ),
                   ],
                 ),
@@ -486,17 +492,16 @@ class _ProjectHomeMobileChatScaffoldHostState
     if (selectedAgent == null) {
       return;
     }
-    final outcome =
-        widget.usePaneInputForMessages
-            ? projectHomeGatewayTerminalNavigation(
-              view: widget.view,
-              agentName: selectedAgent.name,
-              hasTerminalTransport: widget.terminalTransport != null,
-            )
-            : projectHomeFakeTerminalNavigation(
-              view: widget.view,
-              agentName: selectedAgent.name,
-            );
+    final outcome = widget.usePaneInputForMessages
+        ? projectHomeGatewayTerminalNavigation(
+            view: widget.view,
+            agentName: selectedAgent.name,
+            hasTerminalTransport: widget.terminalTransport != null,
+          )
+        : projectHomeFakeTerminalNavigation(
+            view: widget.view,
+            agentName: selectedAgent.name,
+          );
     if (outcome.kind == ProjectHomeTerminalNavigationKind.noTransport) {
       ScaffoldMessenger.of(
         context,
@@ -610,33 +615,50 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
     final selectedWindow = selectedWindowForView(view, selectedAgent);
     final hasUnread = unreadAgentNames.isNotEmpty;
     final workingCount = workingAgentCountForView(view);
-    final exceptionCount =
-        view.agents
-            .where(
-              (a) => agentActivityDisplay(a) == AgentActivityDisplay.exception,
-            )
-            .length;
+    final exceptionCount = view.agents
+        .where((a) => agentActivityDisplay(a) == AgentActivityDisplay.exception)
+        .length;
     final accent = workingStatusAccent(colorScheme);
     if (usesIosWorkspace) {
       return KeyedSubtree(
         key: const ValueKey('mobile-agent-switcher-collapsed'),
         child: ProjectChatHeader(
-          view: view, selectedAgent: selectedAgent, onBack: onShowProjects,
-          onExpandAgents: onExpandAgents, onOpenTerminal: onOpenTerminal,
-          onShowChat: onShowChat, terminalMode: terminalMode,
+          view: view,
+          selectedAgent: selectedAgent,
+          onBack: onShowProjects,
+          onExpandAgents: onExpandAgents,
+          onOpenTerminal: onOpenTerminal,
+          onShowChat: onShowChat,
+          terminalMode: terminalMode,
           onOpenConnectionDetails: onOpenConnectionDetails,
           onRefreshConversation: onRefreshConversation,
           onOpenProviderControl: onOpenProviderControl,
-          activity: workingCount == 0 && !hasUnread && exceptionCount == 0 ? null : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (hasUnread) Icon(Icons.circle, key: const ValueKey('mobile-agent-switcher-unread-star'),
-                semanticLabel: strings.unreadBadgeLabel, size: 9, color: colorScheme.primary),
-              if (exceptionCount > 0) Icon(Icons.error_outline, size: 15, color: colorScheme.error,
-                semanticLabel: strings.agentStateException),
-              if (workingCount > 0) WorkingCountSummary(count: workingCount),
-            ],
-          ),
+          activity: workingCount == 0 && !hasUnread && exceptionCount == 0
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasUnread)
+                      Icon(
+                        Icons.circle,
+                        key: const ValueKey(
+                          'mobile-agent-switcher-unread-star',
+                        ),
+                        semanticLabel: strings.unreadBadgeLabel,
+                        size: 9,
+                        color: colorScheme.primary,
+                      ),
+                    if (exceptionCount > 0)
+                      Icon(
+                        Icons.error_outline,
+                        size: 15,
+                        color: colorScheme.error,
+                        semanticLabel: strings.agentStateException,
+                      ),
+                    if (workingCount > 0)
+                      WorkingCountSummary(count: workingCount),
+                  ],
+                ),
         ),
       );
     }
@@ -671,12 +693,11 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
                           child: Icon(
                             Icons.auto_awesome_rounded,
                             size: 20,
-                            color:
-                                workingCount > 0
-                                    ? accent
-                                    : exceptionCount > 0
-                                    ? colorScheme.error
-                                    : colorScheme.primary,
+                            color: workingCount > 0
+                                ? accent
+                                : exceptionCount > 0
+                                ? colorScheme.error
+                                : colorScheme.primary,
                           ),
                         ),
                       ),
@@ -712,11 +733,12 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodyMedium?.copyWith(
-                                      color: colorScheme.onSurface,
-                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: colorScheme.onSurface,
+                                        ),
                                   ),
                                 ),
                                 WorkingCountSummary(count: workingCount),
@@ -758,8 +780,9 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
                     ? 'return-to-agent-chat-button'
                     : 'open-agent-terminal-button',
               ),
-              tooltip:
-                  terminalMode ? strings.returnToChat : strings.openTerminal,
+              tooltip: terminalMode
+                  ? strings.returnToChat
+                  : strings.openTerminal,
               visualDensity: VisualDensity.compact,
               onPressed: terminalMode ? onShowChat : onOpenTerminal,
               icon: Icon(
@@ -778,19 +801,18 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
                     onOpenConnectionDetails();
                 }
               },
-              itemBuilder:
-                  (context) => [
-                    PopupMenuItem<_MobileCollapsedProjectAction>(
-                      key: const ValueKey('project-chat-projects-menu-item'),
-                      value: _MobileCollapsedProjectAction.projects,
-                      child: Text(strings.projects),
-                    ),
-                    PopupMenuItem<_MobileCollapsedProjectAction>(
-                      key: const ValueKey('project-chat-diagnostics-menu-item'),
-                      value: _MobileCollapsedProjectAction.diagnostics,
-                      child: Text(strings.diagnostics),
-                    ),
-                  ],
+              itemBuilder: (context) => [
+                PopupMenuItem<_MobileCollapsedProjectAction>(
+                  key: const ValueKey('project-chat-projects-menu-item'),
+                  value: _MobileCollapsedProjectAction.projects,
+                  child: Text(strings.projects),
+                ),
+                PopupMenuItem<_MobileCollapsedProjectAction>(
+                  key: const ValueKey('project-chat-diagnostics-menu-item'),
+                  value: _MobileCollapsedProjectAction.diagnostics,
+                  child: Text(strings.diagnostics),
+                ),
+              ],
             ),
           ],
         ),
@@ -813,10 +835,9 @@ class _MobileCollapsedProjectBar extends StatelessWidget {
       return agent.name;
     }
     final control = agent.providerControl;
-    final provider =
-        control == null
-            ? providerLabel(agent.provider)
-            : providerIdentityText(control);
+    final provider = control == null
+        ? providerLabel(agent.provider)
+        : providerIdentityText(control);
     final pending = control?.hasPendingChange == true ? ' · $pendingLabel' : '';
     return '${window.label} / ${agent.name} · $provider$pending';
   }
@@ -892,59 +913,58 @@ class ProjectHomeWideScaffoldHost extends StatelessWidget {
   Widget build(BuildContext context) {
     final activeAgent = selectedAgent;
     final terminalUsesFullWidth = terminalMode && activeAgent != null;
-    final sidebars =
-        terminalUsesFullWidth
-            ? const <Widget>[]
-            : switch (sidebarState) {
-              WideSidebarState.expanded => <Widget>[
-                SizedBox(
-                  width: projectHomeWideProjectColumnWidth,
-                  child: WideProjectColumn(
-                    view: view,
-                    selectedAgent: selectedAgent,
-                    onProjectSelected: onOpenProject,
-                    onOpenNotifications: onOpenNotifications,
-                    onOpenConnectionDetails: onOpenConnectionDetails,
-                    hasUnreadTaskCompletion: hasUnreadTaskCompletion,
-                    hasWorkingAgents: hasWorkingAgents,
-                  ),
+    final sidebars = terminalUsesFullWidth
+        ? const <Widget>[]
+        : switch (sidebarState) {
+            WideSidebarState.expanded => <Widget>[
+              SizedBox(
+                width: projectHomeWideProjectColumnWidth,
+                child: WideProjectColumn(
+                  view: view,
+                  selectedAgent: selectedAgent,
+                  onProjectSelected: onOpenProject,
+                  onOpenNotifications: onOpenNotifications,
+                  onOpenConnectionDetails: onOpenConnectionDetails,
+                  hasUnreadTaskCompletion: hasUnreadTaskCompletion,
+                  hasWorkingAgents: hasWorkingAgents,
                 ),
-                const VerticalDivider(width: 1),
-                SizedBox(
-                  width: projectHomeWideAgentColumnWidth,
-                  child: WideAgentColumn(
-                    view: view,
-                    selectedAgentName: selectedAgent?.name,
-                    unreadAgentNames: unreadAgentNames,
-                    onAgentSelected: onAgentSelected,
-                  ),
+              ),
+              const VerticalDivider(width: 1),
+              SizedBox(
+                width: projectHomeWideAgentColumnWidth,
+                child: WideAgentColumn(
+                  view: view,
+                  selectedAgentName: selectedAgent?.name,
+                  unreadAgentNames: unreadAgentNames,
+                  onAgentSelected: onAgentSelected,
                 ),
-              ],
-              WideSidebarState.projectCollapsed => <Widget>[
-                SizedBox(
-                  width: projectHomeWideAgentColumnWidth,
-                  child: WideAgentColumn(
-                    view: view,
-                    selectedAgentName: selectedAgent?.name,
-                    unreadAgentNames: unreadAgentNames,
-                    onShowProjects: onShowProjects,
-                    onAgentSelected: onAgentSelected,
-                  ),
+              ),
+            ],
+            WideSidebarState.projectCollapsed => <Widget>[
+              SizedBox(
+                width: projectHomeWideAgentColumnWidth,
+                child: WideAgentColumn(
+                  view: view,
+                  selectedAgentName: selectedAgent?.name,
+                  unreadAgentNames: unreadAgentNames,
+                  onShowProjects: onShowProjects,
+                  onAgentSelected: onAgentSelected,
                 ),
-              ],
-              WideSidebarState.allCollapsed => <Widget>[
-                SizedBox(
-                  width: projectHomeWideCollapsedSidebarWidth,
-                  child: WideCollapsedSidebarRail(
-                    view: view,
-                    selectedAgent: selectedAgent,
-                    onExpand: onShowProjects,
-                    onOpenNotifications: onOpenNotifications,
-                    onOpenConnectionDetails: onOpenConnectionDetails,
-                  ),
+              ),
+            ],
+            WideSidebarState.allCollapsed => <Widget>[
+              SizedBox(
+                width: projectHomeWideCollapsedSidebarWidth,
+                child: WideCollapsedSidebarRail(
+                  view: view,
+                  selectedAgent: selectedAgent,
+                  onExpand: onShowProjects,
+                  onOpenNotifications: onOpenNotifications,
+                  onOpenConnectionDetails: onOpenConnectionDetails,
                 ),
-              ],
-            };
+              ),
+            ],
+          };
     final hasBackground = ccbWorkspaceBackgroundEnabled(context);
     final scaffold = Scaffold(
       backgroundColor: hasBackground ? Colors.transparent : null,
@@ -973,31 +993,29 @@ class ProjectHomeWideScaffoldHost extends StatelessWidget {
                       onBack: null,
                       terminalMode: terminalMode,
                       onShowChat: onShowChat,
-                      onOpenTerminal:
-                          selectedAgent == null || terminalMode
-                              ? null
-                              : () {
-                                onOpenTerminal(selectedAgent!.name);
-                              },
+                      onOpenTerminal: selectedAgent == null || terminalMode
+                          ? null
+                          : () {
+                              onOpenTerminal(selectedAgent!.name);
+                            },
                       onOpenConnectionDetails: onOpenConnectionDetails,
                       onOpenProviderControl:
                           selectedAgent?.providerControl != null &&
-                                  repository
-                                      is MobileCcbProviderControlRepository
-                              ? () async {
-                                final changed = await showProviderControlSheet(
-                                  context,
-                                  repository:
-                                      repository
-                                          as MobileCcbProviderControlRepository,
-                                  projectId: view.project.id,
-                                  agent: selectedAgent!,
-                                );
-                                if (changed) {
-                                  await onRefreshView();
-                                }
+                              repository is MobileCcbProviderControlRepository
+                          ? () async {
+                              final changed = await showProviderControlSheet(
+                                context,
+                                repository:
+                                    repository
+                                        as MobileCcbProviderControlRepository,
+                                projectId: view.project.id,
+                                agent: selectedAgent!,
+                              );
+                              if (changed) {
+                                await onRefreshView();
                               }
-                              : null,
+                            }
+                          : null,
                     ),
                     if (onRetryConnection != null) ...[
                       const SizedBox(height: 4),
@@ -1009,36 +1027,34 @@ class ProjectHomeWideScaffoldHost extends StatelessWidget {
                     ],
                     const SizedBox(height: 4),
                     Expanded(
-                      child:
-                          terminalMode && activeAgent != null
-                              ? AgentTerminalWorkspace(
-                                key: const ValueKey(
-                                  'wide-project-agent-terminal-mode',
-                                ),
-                                repository: repository,
-                                view: view,
-                                agent: activeAgent,
-                                terminalTransport: terminalTransport,
-                                gatewayTerminal: usePaneInputForMessages,
-                                active: true,
-                              )
-                              : SelectedAgentWorkspace(
-                                repository: repository,
-                                terminalTransport: terminalTransport,
-                                usePaneInputForMessages:
-                                    usePaneInputForMessages,
-                                view: view,
-                                agent: selectedAgent,
-                                enableComposerCollapse: false,
-                                onRefreshView: onRefreshView,
-                                onUserScrollDirectionChanged: null,
-                                onProjectActivity: onProjectActivity,
-                                snapshotStore: snapshotStore,
-                                snapshotNamespace: snapshotNamespace,
-                                sendEnabled: sendEnabled,
-                                sendDisabledReason: sendDisabledReason,
-                                refreshToken: conversationRefreshToken,
+                      child: terminalMode && activeAgent != null
+                          ? AgentTerminalWorkspace(
+                              key: const ValueKey(
+                                'wide-project-agent-terminal-mode',
                               ),
+                              repository: repository,
+                              view: view,
+                              agent: activeAgent,
+                              terminalTransport: terminalTransport,
+                              gatewayTerminal: usePaneInputForMessages,
+                              active: true,
+                            )
+                          : SelectedAgentWorkspace(
+                              repository: repository,
+                              terminalTransport: terminalTransport,
+                              usePaneInputForMessages: usePaneInputForMessages,
+                              view: view,
+                              agent: selectedAgent,
+                              enableComposerCollapse: false,
+                              onRefreshView: onRefreshView,
+                              onUserScrollDirectionChanged: null,
+                              onProjectActivity: onProjectActivity,
+                              snapshotStore: snapshotStore,
+                              snapshotNamespace: snapshotNamespace,
+                              sendEnabled: sendEnabled,
+                              sendDisabledReason: sendDisabledReason,
+                              refreshToken: conversationRefreshToken,
+                            ),
                     ),
                   ],
                 ),
