@@ -58,6 +58,13 @@ _AGY_AUTH_FILES = (
     Path('.antigravity') / 'auth.json',
     Path('.antigravity') / 'google_accounts.json',
     Path('.antigravity') / 'oauth_creds.json',
+    # New-style Antigravity CLI / standalone OAuth credentials. The legacy
+    # names above are absent on current installs; the real login state lives
+    # in these files, so project them into the managed HOME as well.
+    Path('.gemini') / 'jetski-standalone-oauth-token',
+    Path('.gemini') / 'antigravity-cli' / 'antigravity-oauth-token',
+    Path('.gemini') / 'antigravity-cli' / 'jetski_state.pbtxt',
+    Path('.gemini') / 'antigravity' / 'antigravity_state.pbtxt',
 )
 _AGY_CONFIG_FILES = (
     Path('.gemini') / 'settings.json',

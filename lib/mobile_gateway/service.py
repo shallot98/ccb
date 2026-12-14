@@ -58,6 +58,7 @@ from .notifications import (
 )
 from .omp_conversation import (
     project_omp_snapshot, load_omp_turn_window, history_cursor, parse_history_cursor,
+    _project_records,
 )
 from .omp_content import OmpContentError, OmpContentPager
 from .pairing import MobileGatewayPairingError, MobileGatewayPairingStore
@@ -3782,7 +3783,7 @@ def _agent_conversation_items(
     # use, including an intentionally empty native history. Other providers do
     # not all expose a native transcript, so retain the safe structured CCB
     # records. Terminal scrollback is deliberately excluded from this path.
-    if provider_key in {'', 'codex', 'claude', 'pi', 'omp'} or native_items.items:
+    if provider_key in {'', 'codex', 'claude', 'pi', 'omp', 'agy'} or native_items.items:
         return native_items
     return _agent_structured_fallback_conversation_items(
         view_payload,
@@ -3923,15 +3924,24 @@ def _agent_native_conversation_items(
         ))
     if provider_key in {'', 'pi', 'omp'}:
         native_provider = provider_key or 'pi'
-        return _ConversationItemsResult(
-            _pi_family_native_conversation_items(
-                project_root,
-                project_id=project_id,
-                agent=agent,
-                provider=native_provider,
-                mobile_files_dir=mobile_files_dir,
-            )
+        pi_items = _pi_family_native_conversation_items(
+            project_root,
+            project_id=project_id,
+            agent=agent,
+            provider=native_provider,
+            mobile_files_dir=mobile_files_dir,
         )
+        if provider_key in {'pi', 'omp'} or pi_items:
+            return _ConversationItemsResult(pi_items)
+    if provider_key in {'', 'agy'}:
+        agy_items = _agy_native_conversation_items(
+            project_root,
+            project_id=project_id,
+            agent=agent,
+            mobile_files_dir=mobile_files_dir,
+        )
+        if provider_key == 'agy' or agy_items:
+            return _ConversationItemsResult(agy_items)
     return _ConversationItemsResult([])
 
 
@@ -3965,6 +3975,13 @@ def _agent_native_conversation_cache_fingerprint(
         )
         if pi_family_fingerprint:
             return pi_family_fingerprint
+    if provider_key in {'', 'agy'}:
+        agy_fingerprint = _agy_native_conversation_cache_fingerprint(
+            project_root,
+            agent=agent,
+        )
+        if agy_fingerprint:
+            return agy_fingerprint
     return ()
 
 
@@ -4428,6 +4445,16 @@ def _pi_family_native_conversation_items(
         )
         if path is not None
     ]
+
+    def clean_text(text: str) -> str:
+        return _clean_native_message_text(_inject_workspace_artifacts(
+            text,
+            project_root=project_root,
+            project_id=project_id,
+            agent=agent,
+            mobile_files_dir=mobile_files_dir,
+        ))
+
     items: list[dict[str, object]] = []
     for session_order, session_path in enumerate(session_paths):
         try:
@@ -4435,11 +4462,9 @@ def _pi_family_native_conversation_items(
             fallback_timestamp = f'{int(session_path.stat().st_mtime):020d}'
         except Exception:
             continue
-        parent_by_id: dict[str, str | None] = {}
-        visible_by_id: dict[str, dict[str, object]] = {}
-        visible_order: list[str] = []
-        latest_record_id: str | None = None
         session_id = _native_id_part(session_path.stem, fallback='session')
+        records: dict[str, tuple[int, dict[str, object]]] = {}
+        latest_record_id: str | None = None
         with lines:
             for line_number, line in enumerate(lines, start=1):
                 line = line.strip()
@@ -4452,80 +4477,108 @@ def _pi_family_native_conversation_items(
                 record_id = _optional_text(record.get('id'))
                 if not record_id:
                     continue
-                latest_record_id = record_id
-                parent_by_id[record_id] = _optional_text(record.get('parentId'))
                 if record.get('type') == 'session':
                     session_id = _native_id_part(record_id, fallback=session_id)
                     continue
-                if record.get('type') != 'message':
-                    continue
-                message = _map(record.get('message'))
-                role = str(message.get('role') or '').strip().lower()
-                if role not in {'user', 'assistant'}:
-                    continue
-                body = _pi_message_content_text(message.get('content'))
-                body = _inject_workspace_artifacts(
-                    body,
-                    project_root=project_root,
-                    project_id=project_id,
-                    agent=agent,
-                    mobile_files_dir=mobile_files_dir,
+                latest_record_id = record_id
+                record['_line_number'] = line_number
+                records[record_id] = (line_number, record)
+        if latest_record_id is None:
+            continue
+        _, turns = _project_records(records, session_id, latest_record_id, clean_text)
+        if not turns:
+            continue
+        # 原生转录没有宿主流式状态：最后一轮保持投影结果（含运行中），
+        # 之前未走到终态的轮次视为被打断。
+        for index, turn in enumerate(turns):
+            if index < len(turns) - 1 and turn.status not in {'completed', 'failed', 'aborted'}:
+                turn.status = 'aborted'
+            elif index == len(turns) - 1 and turn.status == 'unknown':
+                # 原始转录没有宿主流式状态：最终轮停在纯文本回复即视为完成，
+                # 停在工具调用上才是真实的进行中。
+                turn.status = 'completed'
+        for turn_index, turn in enumerate(turns):
+            native = {
+                'schema_version': 1,
+                'session_id': session_id,
+                'turn_id': f'{session_id}-{turn.turn_id}',
+                'status': turn.status,
+                'transport': 'pi_transcript',
+            }
+            public_entries = [
+                {key: value for key, value in entry.items() if value not in (None, '')}
+                for entry in turn.entries
+                if entry.get('blocks')
+            ]
+            reply_body = '\n\n'.join(
+                block['text']
+                for entry in turn.entries
+                if entry['role'] == 'assistant'
+                for block in entry['blocks']
+                if block['type'] == 'text' and block.get('text')
+            )
+            attachments = _artifact_link_attachments(
+                reply_body,
+                file_roots=file_roots,
+                project_id=project_id,
+                agent=agent,
+            )
+            user_entry = turn.user
+            if user_entry is not None:
+                user_body = '\n\n'.join(
+                    block['text']
+                    for block in user_entry['blocks']
+                    if block['type'] == 'text' and block.get('text')
                 )
-                body = _clean_native_message_text(body)
-                if not body:
-                    continue
-                item_id = (
-                    f'{provider}-{session_id}-{line_number}-'
-                    f'{_native_id_part(record_id, fallback=role)}-{role}'
-                )
-                if role == 'user':
+                if user_body:
+                    user_record = turn.first_record
+                    user_line = int(user_record.get('_line_number') or turn.line_number or 0)
                     item = {
-                        'id': item_id,
+                        'id': f'{provider}-{session_id}-{_native_id_part(str(turn.turn_id), fallback="turn")}-user',
                         'agent': agent,
                         'session_id': session_id,
                         'kind': 'user_message',
                         'title': 'You',
-                        'body': body,
+                        'body': user_body,
                         'format': 'markdown',
                         'source': f'provider_native/{provider}',
                         'state': 'sent',
                         'attachments': [],
+                        'native_turn': {**native, 'entries': [user_entry]},
                     }
-                else:
-                    item = {
-                        'id': item_id,
-                        'agent': agent,
-                        'session_id': session_id,
-                        'kind': 'agent_reply',
-                        'title': 'Agent reply',
-                        'body': body,
-                        'format': 'markdown',
-                        'source': f'provider_native/{provider}',
-                        'attachments': _artifact_link_attachments(
-                            body,
-                            file_roots=file_roots,
-                            project_id=project_id,
-                            agent=agent,
-                        ),
-                    }
-                _set_native_sort_fields(
-                    item,
-                    record,
-                    fallback_timestamp=fallback_timestamp,
-                    thread_order=session_order,
-                    line_number=line_number,
-                )
-                visible_by_id[record_id] = item
-                visible_order.append(record_id)
-        active_record_ids = _pi_active_record_ids(
-            latest_record_id,
-            parent_by_id=parent_by_id,
-        )
-        items.extend(
-            visible_by_id[record_id]
-            for record_id in visible_order
-            if record_id in active_record_ids
-        )
+                    _set_native_sort_fields(
+                        item,
+                        user_record,
+                        fallback_timestamp=fallback_timestamp,
+                        thread_order=session_order,
+                        line_number=user_line,
+                    )
+                    items.append(item)
+            if not public_entries:
+                continue
+            leaf_record = turn.last_record or turn.first_record
+            leaf_line = int(leaf_record.get('_line_number') or turn.line_number or 0)
+            reply_item = {
+                'id': f'{provider}-{session_id}-{_native_id_part(str(turn.turn_id), fallback="turn")}-assistant',
+                'agent': agent,
+                'session_id': session_id,
+                'kind': 'agent_reply',
+                'title': 'Agent reply',
+                'body': reply_body,
+                'format': 'markdown',
+                'source': f'provider_native/{provider}',
+                'attachments': attachments,
+                'native_turn': {**native, 'entries': public_entries},
+            }
+            _set_native_sort_fields(
+                reply_item,
+                leaf_record,
+                fallback_timestamp=fallback_timestamp,
+                thread_order=session_order,
+                line_number=leaf_line + 1,
+                complete_agent_reply=turn.status in {'completed', 'failed', 'aborted'},
+            )
+            items.append(reply_item)
     sorted_items = [
         item
         for _, item in sorted(
@@ -4545,6 +4598,319 @@ def _pi_family_native_conversation_items(
             source=f'provider_native/{provider}',
         )
     ]
+
+
+def _agy_native_transcript_path(project_root: Path, *, agent: str) -> Path | None:
+    """Newest antigravity brain transcript under the agent's managed home.
+
+    agy (antigravity-cli) runs with a rewritten HOME per runtime instance and
+    writes one brain/<conversation-uuid> tree per conversation. There is no
+    durable link from the CCB session binding to the conversation UUID, so the
+    most recently written transcript is the live conversation.
+    """
+    brain = (
+        project_root / '.ccb' / 'agents' / agent / 'provider-runtime' / 'agy'
+        / 'home' / '.gemini' / 'antigravity-cli' / 'brain'
+    )
+    if brain.is_symlink() or not brain.is_dir():
+        return None
+    best: tuple[int, Path] | None = None
+    for name in ('transcript.jsonl', 'transcript_full.jsonl'):
+        try:
+            for path in brain.glob(f'*/.system_generated/logs/{name}'):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    mtime = int(path.stat().st_mtime_ns)
+                except Exception:
+                    continue
+                if best is None or mtime > best[0]:
+                    best = (mtime, path)
+        except Exception:
+            continue
+    return best[1] if best is not None else None
+
+
+def _agy_user_request_text(content: object) -> str:
+    text = str(content or '')
+    match = re.search(r'<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>', text, re.DOTALL)
+    if match:
+        return match.group(1)
+    return ''
+
+
+def _agy_generic_tool_output(content: object) -> str:
+    text = str(content or '').replace('\r\n', '\n').replace('\r', '\n')
+    marker = '\nOutput:\n'
+    index = text.find(marker)
+    if index >= 0:
+        return text[index + len(marker):].strip('\n')
+    lines = [
+        line for line in text.splitlines()
+        if not line.startswith(('Created At:', 'Completed At:'))
+    ]
+    return '\n'.join(lines).strip('\n')
+
+
+def _agy_native_conversation_items(
+    project_root: Path,
+    *,
+    project_id: str,
+    agent: str,
+    mobile_files_dir: Path | None = None,
+) -> list[dict[str, object]]:
+    transcript_path = _agy_native_transcript_path(project_root, agent=agent)
+    if transcript_path is None:
+        return []
+    file_roots = [
+        path
+        for path in (
+            mobile_files_dir,
+            project_root / '.ccb' / 'ccbd' / 'mobile' / 'files',
+        )
+        if path is not None
+    ]
+
+    def clean_text(text: str) -> str:
+        return _clean_native_message_text(_inject_workspace_artifacts(
+            text,
+            project_root=project_root,
+            project_id=project_id,
+            agent=agent,
+            mobile_files_dir=mobile_files_dir,
+        ))
+
+    try:
+        lines = transcript_path.open(encoding='utf-8')
+        fallback_timestamp = f'{int(transcript_path.stat().st_mtime):020d}'
+    except Exception:
+        return []
+    session_id = _native_id_part(transcript_path.parents[2].name, fallback='session')
+    records: list[dict[str, object]] = []
+    with lines:
+        for line_number, line in enumerate(lines, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = _map(json.loads(line))
+            except Exception:
+                continue
+            record['_line_number'] = line_number
+            records.append(record)
+
+    turns: list[dict[str, object]] = []
+
+    def current_turn(create: bool = True) -> dict[str, object] | None:
+        if not turns and create:
+            turns.append({'user_record': None, 'user_text': '', 'entries': []})
+        return turns[-1] if turns else None
+
+    def unresolved_call_id(turn: dict[str, object]) -> str:
+        answered = {
+            block.get('call_id')
+            for entry in turn['entries']
+            if entry['role'] == 'tool'
+            for block in entry['blocks']
+            if block.get('type') == 'tool_result'
+        }
+        for entry in turn['entries']:
+            if entry['role'] != 'assistant':
+                continue
+            for block in entry['blocks']:
+                if block.get('type') == 'tool_call' and block.get('call_id') not in answered:
+                    return str(block.get('call_id') or '')
+        return ''
+
+    for record in records:
+        record_type = str(record.get('type') or '')
+        step_index = record.get('step_index')
+        if record_type == 'USER_INPUT':
+            if str(record.get('source') or '') != 'USER_EXPLICIT':
+                continue
+            user_text = _agy_user_request_text(record.get('content'))
+            if not user_text.strip():
+                continue
+            turns.append({
+                'user_record': record,
+                'user_text': user_text,
+                'entries': [],
+            })
+            continue
+        if record_type == 'PLANNER_RESPONSE':
+            blocks: list[dict[str, object]] = []
+            thinking = _optional_text(record.get('thinking'))
+            if thinking:
+                blocks.append({'type': 'reasoning', 'text': thinking})
+            content = _optional_text(record.get('content'))
+            if content:
+                blocks.append({'type': 'text', 'text': clean_text(content)})
+            for call_index, tool_call in enumerate(_iterable(record.get('tool_calls'))):
+                call = _map(tool_call)
+                blocks.append({
+                    'type': 'tool_call',
+                    'name': _optional_text(call.get('name')) or '',
+                    'call_id': f'agy-{step_index}-{call_index}',
+                    'input': call.get('args'),
+                })
+            if not blocks:
+                continue
+            turn = current_turn()
+            if turn is None:
+                continue
+            turn['entries'].append({
+                'id': f'assistant-{step_index}',
+                'role': 'assistant',
+                'blocks': blocks,
+                'timestamp': _optional_text(record.get('created_at')),
+            })
+            continue
+        if record_type == 'GENERIC':
+            turn = current_turn(create=False)
+            if turn is None or not any(
+                block.get('type') == 'tool_call'
+                for entry in turn['entries']
+                for block in entry['blocks']
+            ):
+                continue
+            call_id = unresolved_call_id(turn)
+            output = _agy_generic_tool_output(record.get('content'))
+            if not output:
+                continue
+            turn['entries'].append({
+                'id': f'tool-{step_index}',
+                'role': 'tool',
+                'blocks': [{
+                    'type': 'tool_result',
+                    'name': '',
+                    'call_id': call_id,
+                    'text': output,
+                    'is_error': False,
+                }],
+                'timestamp': _optional_text(record.get('created_at')),
+            })
+            continue
+
+    items: list[dict[str, object]] = []
+    for turn_index, turn in enumerate(turns):
+        entries = turn['entries']
+        is_last = turn_index == len(turns) - 1
+        last_assistant = next(
+            (entry for entry in reversed(entries) if entry['role'] == 'assistant'),
+            None,
+        )
+        final_answer = (
+            last_assistant is not None
+            and any(block['type'] == 'text' for block in last_assistant['blocks'])
+            and not any(block['type'] == 'tool_call' for block in last_assistant['blocks'])
+        )
+        if final_answer:
+            status = 'completed'
+        elif is_last:
+            status = 'running'
+        else:
+            status = 'aborted'
+        native = {
+            'schema_version': 1,
+            'session_id': session_id,
+            'turn_id': f'{session_id}-{turn_index}',
+            'status': status,
+            'transport': 'agy_transcript',
+        }
+        public_entries: list[dict[str, object]] = []
+        for entry in entries:
+            blocks = [block for block in entry['blocks'] if block.get('type')]
+            if not blocks:
+                continue
+            public_entries.append({'id': entry['id'], 'role': entry['role'], 'blocks': blocks})
+        reply_body = '\n\n'.join(
+            block['text']
+            for entry in entries
+            if entry['role'] == 'assistant'
+            for block in entry['blocks']
+            if block['type'] == 'text' and block.get('text')
+        )
+        user_record = turn.get('user_record')
+        user_body = clean_text(str(turn.get('user_text') or ''))
+        if isinstance(user_record, dict) and user_body:
+            user_entry = {
+                'id': f"user-{turn_index}",
+                'role': 'user',
+                'blocks': [{'type': 'text', 'text': user_body}],
+                'timestamp': _optional_text(user_record.get('created_at')),
+            }
+            item = {
+                'id': f'agy-{session_id}-{turn_index}-user',
+                'agent': agent,
+                'session_id': session_id,
+                'kind': 'user_message',
+                'title': 'You',
+                'body': user_body,
+                'format': 'markdown',
+                'source': 'provider_native/agy',
+                'state': 'sent',
+                'attachments': [],
+                'native_turn': {**native, 'entries': [user_entry]},
+            }
+            _set_native_sort_fields(
+                item,
+                user_record,
+                fallback_timestamp=fallback_timestamp,
+                thread_order=0,
+                line_number=int(user_record.get('step_index') or 0),
+            )
+            items.append(item)
+        if not public_entries:
+            continue
+        leaf_timestamp = fallback_timestamp
+        leaf_step = 0
+        for entry in reversed(entries):
+            timestamp = _optional_text(entry.get('timestamp'))
+            if timestamp:
+                leaf_timestamp = timestamp
+                leaf_step_match = re.match(r'(?:assistant|tool)-(\d+)', str(entry.get('id') or ''))
+                if leaf_step_match:
+                    leaf_step = int(leaf_step_match.group(1))
+                break
+        reply_item = {
+            'id': f'agy-{session_id}-{turn_index}-assistant',
+            'agent': agent,
+            'session_id': session_id,
+            'kind': 'agent_reply',
+            'title': 'Agent reply',
+            'body': reply_body,
+            'format': 'markdown',
+            'source': 'provider_native/agy',
+            'attachments': _artifact_link_attachments(
+                reply_body,
+                file_roots=file_roots,
+                project_id=project_id,
+                agent=agent,
+            ),
+            'native_turn': {**native, 'entries': public_entries},
+        }
+        _set_native_sort_fields(
+            reply_item,
+            {'timestamp': leaf_timestamp},
+            fallback_timestamp=fallback_timestamp,
+            thread_order=0,
+            line_number=leaf_step + 1,
+            complete_agent_reply=status in {'completed', 'failed', 'aborted'},
+        )
+        items.append(reply_item)
+    return items
+
+
+def _agy_native_conversation_cache_fingerprint(
+    project_root: Path,
+    *,
+    agent: str,
+) -> tuple[tuple[str, int, int], ...]:
+    transcript_path = _agy_native_transcript_path(project_root, agent=agent)
+    if transcript_path is None:
+        return ()
+    entry = _conversation_file_fingerprint_entry(transcript_path)
+    return (entry,) if entry is not None else ()
 
 
 def _pi_family_native_session_paths(
@@ -4609,33 +4975,6 @@ def _pi_family_native_conversation_cache_fingerprint(
     )
 
 
-def _pi_active_record_ids(
-    latest_record_id: str | None,
-    *,
-    parent_by_id: Mapping[str, str | None],
-) -> set[str]:
-    active: set[str] = set()
-    current = latest_record_id
-    while current and current not in active:
-        active.add(current)
-        current = parent_by_id.get(current)
-    return active
-
-
-def _pi_message_content_text(value: object) -> str:
-    if isinstance(value, str):
-        return value
-    parts: list[str] = []
-    for item in _iterable(value):
-        content = _map(item)
-        if content.get('type') != 'text':
-            continue
-        text = _optional_text(content.get('text')) or ''
-        if text:
-            parts.append(text)
-    return '\n\n'.join(parts)
-
-
 def _claude_native_conversation_items(
     project_root: Path,
     *,
@@ -4665,9 +5004,10 @@ def _claude_native_conversation_items(
         fallback_timestamp = f'{int(session_path.stat().st_mtime):020d}'
     except Exception:
         return []
-    items: list[dict[str, object]] = []
     session_id = _native_id_part(session_path.stem, fallback='session')
+    turns: list[dict[str, object]] = []
     with lines:
+        records = []
         for line_number, line in enumerate(lines, start=1):
             line = line.strip()
             if not line:
@@ -4676,82 +5016,337 @@ def _claude_native_conversation_items(
                 record = _map(json.loads(line))
             except Exception:
                 continue
-            for role in ('user', 'assistant'):
-                body = extract_message(record, role)
-                if not body:
-                    continue
-                body = _inject_workspace_artifacts(
-                    body,
-                    project_root=project_root,
+            record['_line_number'] = line_number
+            records.append(record)
+    for record in records:
+        _claude_native_absorb_record(
+            turns,
+            record,
+            extract_message=extract_message,
+        )
+    items: list[dict[str, object]] = []
+    for index, turn in enumerate(turns):
+        items.extend(
+            _claude_native_turn_items(
+                turn,
+                index=index,
+                is_last=index == len(turns) - 1,
+                session_id=session_id,
+                agent=agent,
+                project_root=project_root,
+                project_id=project_id,
+                file_roots=file_roots,
+                mobile_files_dir=mobile_files_dir,
+                fallback_timestamp=fallback_timestamp,
+            )
+        )
+    return items
+
+
+def _claude_native_absorb_record(
+    turns: list[dict[str, object]],
+    record: dict[str, object],
+    *,
+    extract_message,
+) -> None:
+    """Folds one transcript record into user-prompt turns.
+
+    Claude splits a single streamed message into one record per content block
+    (apiBlockIndex), so same-id assistant records merge into one entry. Tool
+    results arrive inside user records and never open a turn of their own.
+    """
+    record_type = str(record.get('type') or '').strip().lower()
+    if record.get('isSidechain'):
+        return
+    if record_type == 'user':
+        message = _map(record.get('message'))
+        content = message.get('content')
+        if isinstance(content, list) and any(
+            isinstance(block, dict) and block.get('type') == 'tool_result'
+            for block in content
+        ):
+            if not turns:
+                return
+            entry = _claude_tool_result_entry(record, content)
+            if entry is not None:
+                turns[-1]['entries'].append(entry)
+            return
+        body = extract_message(record, 'user')
+        if not body:
+            return
+        turn = {
+            'user_record': record,
+            'user_body': body,
+            'entries': [],
+            'uuid': _claude_record_id(record),
+        }
+        turns.append(turn)
+        return
+    if record_type != 'assistant':
+        return
+    if not turns:
+        turns.append({
+            'user_record': None,
+            'user_body': '',
+            'entries': [],
+            'uuid': _claude_record_id(record),
+        })
+    message = _map(record.get('message'))
+    content = message.get('content')
+    if not isinstance(content, list):
+        return
+    blocks: list[dict[str, object]] = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        block_type = str(block.get('type') or '').strip().lower()
+        if block_type == 'text':
+            text = str(block.get('text') or block.get('content') or '').strip()
+            if text:
+                blocks.append({'type': 'text', 'text': text})
+        elif block_type == 'tool_use':
+            blocks.append({
+                'type': 'tool_call',
+                'name': str(block.get('name') or ''),
+                'call_id': str(block.get('id') or ''),
+                'input': block.get('input'),
+            })
+        # thinking blocks are provider-private and never leave the gateway.
+    if not blocks:
+        return
+    message_id = _optional_text(message.get('id')) or _claude_record_id(record)
+    entries = turns[-1]['entries']
+    # 分块扫描不回退：同一条 messageId 的后继分块总是排在其首个记录之后，
+    # 中间的 tool_result 不影响归属。
+    for entry in reversed(entries):
+        if entry.get('role') == 'assistant' and entry.get('id') == f'assistant-{message_id}':
+            entry['blocks'].extend(blocks)
+            stop_reason = _optional_text(message.get('stop_reason'))
+            if stop_reason:
+                entry['stop_reason'] = stop_reason
+            entry['timestamp'] = _optional_text(record.get('timestamp')) or entry.get('timestamp')
+            return
+    entries.append({
+        'id': f'assistant-{message_id}',
+        'role': 'assistant',
+        'blocks': blocks,
+        'stop_reason': _optional_text(message.get('stop_reason')),
+        'timestamp': _optional_text(record.get('timestamp')),
+    })
+
+
+def _claude_tool_result_entry(
+    record: dict[str, object],
+    content: list[object],
+) -> dict[str, object] | None:
+    blocks: list[dict[str, object]] = []
+    for block in content:
+        if not isinstance(block, dict) or block.get('type') != 'tool_result':
+            continue
+        text = _claude_tool_result_text(block.get('content'))
+        blocks.append({
+            'type': 'tool_result',
+            'name': '',
+            'call_id': str(block.get('tool_use_id') or ''),
+            'text': text,
+            'is_error': block.get('is_error') is True,
+        })
+    if not blocks:
+        return None
+    return {
+        'id': f"tool-{_claude_record_id(record)}",
+        'role': 'tool',
+        'blocks': blocks,
+        'timestamp': _optional_text(record.get('timestamp')),
+    }
+
+
+def _claude_tool_result_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, dict):
+                text = part.get('text')
+                if isinstance(text, str):
+                    parts.append(text)
+            elif isinstance(part, str):
+                parts.append(part)
+        return '\n'.join(parts)
+    return ''
+
+
+def _claude_native_turn_items(
+    turn: dict[str, object],
+    *,
+    index: int,
+    is_last: bool,
+    session_id: str,
+    agent: str,
+    project_root: Path,
+    project_id: str,
+    file_roots: list[Path],
+    mobile_files_dir: Path | None,
+    fallback_timestamp: str,
+) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    user_record = turn.get('user_record')
+    turn_key = _native_id_part(str(turn.get('uuid') or f'turn-{index}'), fallback=f'turn-{index}')
+    entries = [entry for entry in turn['entries'] if entry.get('blocks')]
+    last_assistant = next(
+        (entry for entry in reversed(entries) if entry.get('role') == 'assistant'),
+        None,
+    )
+    last_stop = _optional_text((last_assistant or {}).get('stop_reason'))
+    if last_stop == 'end_turn':
+        status = 'completed'
+    elif is_last:
+        status = 'running'
+    else:
+        status = 'aborted'
+    native = {
+        'schema_version': 1,
+        'session_id': session_id,
+        'turn_id': f'{session_id}-{turn_key}',
+        'status': status,
+        'transport': 'claude_transcript',
+    }
+
+    def public_text(text: str) -> str:
+        return _inject_workspace_artifacts(
+            text,
+            project_root=project_root,
+            project_id=project_id,
+            agent=agent,
+            mobile_files_dir=mobile_files_dir,
+        )
+
+    if isinstance(user_record, dict):
+        raw_user_body = str(turn.get('user_body') or '')
+        user_body = _clean_provider_native_message_text(public_text(raw_user_body))
+        if user_body:
+            user_timestamp = _optional_text(user_record.get('timestamp')) or fallback_timestamp
+            user_entry = {
+                'id': f"user-{turn_key}",
+                'role': 'user',
+                'blocks': [{'type': 'text', 'text': user_body}],
+                'timestamp': user_timestamp,
+            }
+            item = {
+                'id': f'claude-{session_id}-{turn_key}-user',
+                'agent': agent,
+                'session_id': session_id,
+                'kind': 'user_message',
+                'title': 'You',
+                'body': user_body,
+                'format': 'markdown',
+                'source': 'provider_native/claude',
+                'state': 'sent',
+                'attachments': _artifact_link_attachments(
+                    user_body,
+                    file_roots=file_roots,
                     project_id=project_id,
                     agent=agent,
-                    mobile_files_dir=mobile_files_dir,
-                )
-                body = _clean_provider_native_message_text(body)
-                if not body:
+                ),
+                'native_turn': {**native, 'entries': [user_entry]},
+            }
+            _set_native_sort_fields(
+                item,
+                user_record,
+                fallback_timestamp=fallback_timestamp,
+                thread_order=0,
+                line_number=int(user_record.get('_line_number') or 0),
+            )
+            items.append(item)
+    if not entries:
+        return items
+    reply_blocks_text: list[str] = []
+    public_entries: list[dict[str, object]] = []
+    first_timestamp = ''
+    last_timestamp = ''
+    for entry in entries:
+        timestamp = _optional_text(entry.get('timestamp'))
+        if timestamp and not first_timestamp:
+            first_timestamp = timestamp
+        if timestamp:
+            last_timestamp = timestamp
+        public_blocks: list[dict[str, object]] = []
+        for block in entry['blocks']:
+            if block['type'] == 'text':
+                cleaned = _clean_provider_native_message_text(public_text(block['text']))
+                if not cleaned:
                     continue
-                item_id = (
-                    f'claude-{session_id}-{line_number}-'
-                    f'{_native_id_part(_claude_record_id(record), fallback=role)}-{role}'
-                )
-                if role == 'user':
-                    item = {
-                        'id': item_id,
-                        'agent': agent,
-                        'session_id': session_id,
-                        'kind': 'user_message',
-                        'title': 'You',
-                        'body': body,
-                        'format': 'markdown',
-                        'source': 'provider_native/claude',
-                        'state': 'sent',
-                        'attachments': _artifact_link_attachments(
-                            body,
-                            file_roots=file_roots,
-                            project_id=project_id,
-                            agent=agent,
-                        ),
-                    }
-                else:
-                    item = {
-                        'id': item_id,
-                        'agent': agent,
-                        'session_id': session_id,
-                        'kind': 'agent_reply',
-                        'title': 'Agent reply',
-                        'body': body,
-                        'format': 'markdown',
-                        'source': 'provider_native/claude',
-                        'attachments': _artifact_link_attachments(
-                            body,
-                            file_roots=file_roots,
-                            project_id=project_id,
-                            agent=agent,
-                        ),
-                    }
-                _set_native_sort_fields(
-                    item,
-                    record,
-                    fallback_timestamp=fallback_timestamp,
-                    thread_order=0,
-                    line_number=line_number,
-                )
-                items.append(item)
-    sorted_items = [
-        item
-        for _, item in sorted(
-            enumerate(items),
-            key=lambda indexed: (
-                _optional_text(indexed[1].get('_native_sort_timestamp')) or '',
-                int(indexed[1].get('_native_line_number') or 0),
-                indexed[0],
-            ),
-        )
-    ]
-    return [
-        _without_native_sort_fields(item)
-        for item in _coalesce_claude_native_agent_replies(sorted_items)
-    ]
+                public_blocks.append({'type': 'text', 'text': cleaned})
+                if entry.get('role') == 'assistant':
+                    reply_blocks_text.append(cleaned)
+            elif block['type'] == 'tool_call':
+                public_blocks.append({
+                    'type': 'tool_call',
+                    'name': block.get('name') or '',
+                    'call_id': block.get('call_id') or '',
+                    'input': block.get('input'),
+                })
+            elif block['type'] == 'tool_result':
+                public_blocks.append({
+                    'type': 'tool_result',
+                    'name': block.get('name') or '',
+                    'call_id': block.get('call_id') or '',
+                    'text': block.get('text') or '',
+                    'is_error': block.get('is_error') is True,
+                })
+        if not public_blocks:
+            continue
+        public_entry = {
+            'id': entry['id'],
+            'role': entry['role'],
+            'blocks': public_blocks,
+        }
+        if entry.get('stop_reason'):
+            public_entry['stop_reason'] = entry['stop_reason']
+        public_entries.append(public_entry)
+    if not public_entries:
+        return items
+    reply_body = '\n\n'.join(part for part in reply_blocks_text if part.strip())
+    reply_item = {
+        'id': f'claude-{session_id}-{turn_key}-assistant',
+        'agent': agent,
+        'session_id': session_id,
+        'kind': 'agent_reply',
+        'title': 'Agent reply',
+        'body': reply_body,
+        'format': 'markdown',
+        'source': 'provider_native/claude',
+        'attachments': _artifact_link_attachments(
+            reply_body,
+            file_roots=file_roots,
+            project_id=project_id,
+            agent=agent,
+        ),
+        'native_turn': {**native, 'entries': public_entries},
+    }
+    anchor_record = user_record if isinstance(user_record, dict) else None
+    sort_line = 0
+    if anchor_record is not None:
+        sort_line = int(anchor_record.get('_line_number') or 0) + 1
+    synthetic_record = {
+        'timestamp': last_timestamp or first_timestamp or fallback_timestamp,
+    }
+    _set_native_sort_fields(
+        reply_item,
+        synthetic_record,
+        fallback_timestamp=fallback_timestamp,
+        thread_order=0,
+        line_number=sort_line or 10 ** 9,
+    )
+    completed = status in {'completed', 'failed', 'aborted'}
+    _apply_mobile_conversation_timing(
+        reply_item,
+        started_at=first_timestamp or None,
+        completed_at=(last_timestamp or None) if completed else None,
+    )
+    items.append(reply_item)
+    return items
 
 
 def _claude_native_session_path(project_root: Path, *, agent: str) -> Path | None:
@@ -5342,14 +5937,48 @@ def _codex_rollout_conversation_items(
             records = list(enumerate(lines, start=1))
     else:
         records = line_records
+    parsed_records: list[tuple[int, dict[str, object]]] = []
     for line_number, line in records:
         line = line.strip()
         if not line:
             continue
         try:
-            record = _map(json.loads(line))
+            parsed_record = _map(json.loads(line))
         except Exception:
             continue
+        parsed_records.append((line_number, parsed_record))
+    turn_by_key, threads = _codex_rollout_turns(parsed_records)
+    indexed_turns = {
+        id(turn): index for index, turn in enumerate(threads['turns'])
+    }
+
+    def attach_native_turn(
+        item: dict[str, object],
+        key: tuple[int, str],
+        *,
+        user_text: str = '',
+    ) -> None:
+        turn = turn_by_key.get(key)
+        if turn is None:
+            return
+        turn_index = indexed_turns.get(id(turn), 0)
+        payload = _codex_turn_public_payload(
+            turn,
+            session_id=thread_id,
+            turn_index=turn_index,
+            is_last=turn_index == len(threads['turns']) - 1,
+            user_text=user_text,
+        )
+        if payload is not None and user_text:
+            # 用户气泡只携带自己的条目；工作日志整条挂在回复上。
+            user_entries = [
+                entry for entry in payload['entries'] if entry.get('role') == 'user'
+            ]
+            payload = {**payload, 'entries': user_entries}
+        if payload is not None:
+            item['native_turn'] = payload
+
+    for line_number, record in parsed_records:
         payload = _map(record.get('payload'))
         if record.get('type') == 'event_msg':
             if payload.get('type') == 'task_complete':
@@ -5368,6 +5997,14 @@ def _codex_rollout_conversation_items(
             )
             if event_item is not None:
                 event_item['session_id'] = thread_id
+                event_role = 'user' if payload.get('type') == 'user_message' else 'assistant'
+                attach_native_turn(
+                    event_item,
+                    (line_number, event_role),
+                    user_text=str(event_item.get('body') or '')
+                    if event_item.get('kind') == 'user_message'
+                    else '',
+                )
                 _set_native_sort_fields(
                     event_item,
                     record,
@@ -5436,6 +6073,11 @@ def _codex_rollout_conversation_items(
                     agent=agent,
                 ),
             }
+        attach_native_turn(
+            item,
+            (line_number, role),
+            user_text=body if role == 'user' else '',
+        )
         _set_native_sort_fields(
             item,
             record,
@@ -5461,6 +6103,249 @@ def _codex_rollout_conversation_items(
         *event_items,
         *visible_response_assistant_items,
     ])
+
+
+def _codex_rollout_turns(
+    records: list[tuple[int, dict[str, object]]],
+) -> tuple[dict[tuple[int, str], dict[str, object]], dict[str, object]]:
+    """Groups a codex rollout into user-prompt turns with tool entries.
+
+    Returns (turn_by_key, threads) where keys are (line_number, role) of the
+    message records that open a turn or produce assistant content. Tool calls,
+    results and reasoning summaries attach to the enclosing turn, so reply
+    items can carry the full native_turn for the iOS work log.
+    """
+    threads: dict[str, object] = {'turns': [], 'task_complete': False}
+    turns: list[dict[str, object]] = threads['turns']
+    turn_by_key: dict[tuple[int, str], dict[str, object]] = {}
+
+    def current_turn(create: bool = True) -> dict[str, object] | None:
+        if not turns:
+            if not create:
+                return None
+            turns.append({'entries': [], 'key': None, 'user_line': None})
+        return turns[-1]
+
+    def append_entry(turn: dict[str, object], entry: dict[str, object]) -> None:
+        turn['entries'].append(entry)
+
+    for line_number, record in records:
+        payload = _map(record.get('payload'))
+        record_type = str(record.get('type') or '')
+        timestamp = _native_record_timestamp(record)
+        if record_type == 'event_msg':
+            payload_type = str(payload.get('type') or '')
+            if payload_type == 'user_message':
+                turn = {
+                    'entries': [],
+                    'key': (line_number, 'user'),
+                    'user_line': line_number,
+                    'completed': False,
+                }
+                turns.append(turn)
+                turn_by_key[(line_number, 'user')] = turn
+            elif payload_type == 'agent_message':
+                turn = current_turn()
+                if turn is not None:
+                    turn_by_key[(line_number, 'assistant')] = turn
+            elif payload_type == 'task_complete':
+                turn = current_turn(create=False)
+                if turn is not None:
+                    turn['completed'] = True
+            continue
+        if record_type != 'response_item':
+            continue
+        payload_type = str(payload.get('type') or '')
+        if payload_type == 'message':
+            role = str(payload.get('role') or '').strip()
+            if role not in {'user', 'assistant'}:
+                continue
+            message_id = _optional_text(payload.get('id')) or f'line-{line_number}'
+            content = payload.get('content')
+            texts: list[str] = []
+            for part in _iterable(content):
+                part_map = _map(part)
+                text = (
+                    _optional_text(part_map.get('text'))
+                    or _optional_text(part_map.get('input_text'))
+                    or _optional_text(part_map.get('output_text'))
+                    or ''
+                )
+                if text:
+                    texts.append(text)
+            if not texts:
+                continue
+            blocks = [{'type': 'text', 'text': '\n\n'.join(texts)}]
+            if role == 'user':
+                # 用户消息开启新一轮；与 event_msg/user_message 并行格式兼容：
+                # 当前轮还没有任何内容时复用它，避免同一提示词重复开轮。
+                existing = current_turn(create=False)
+                if existing is not None and not existing['entries']:
+                    existing['key'] = existing.get('key') or (line_number, 'user')
+                    if existing.get('user_line') is None:
+                        existing['user_line'] = line_number
+                    turn_by_key[(line_number, 'user')] = existing
+                    continue
+                new_turn = {
+                    'entries': [],
+                    'key': (line_number, 'user'),
+                    'user_line': line_number,
+                    'completed': False,
+                }
+                turns.append(new_turn)
+                turn_by_key[(line_number, 'user')] = new_turn
+                continue
+            turn = current_turn()
+            if turn is None:
+                continue
+            entry = {
+                'id': f'assistant-{message_id}',
+                'role': 'assistant',
+                'blocks': blocks,
+                'timestamp': timestamp,
+            }
+            append_entry(turn, entry)
+            turn_by_key[(line_number, 'assistant')] = turn
+            continue
+        if payload_type == 'reasoning':
+            summary_parts = []
+            for part in _iterable(payload.get('summary')):
+                text = _optional_text(_map(part).get('text'))
+                if text:
+                    summary_parts.append(text)
+            if not summary_parts:
+                continue
+            target = current_turn(create=False)
+            if target is None:
+                continue
+            append_entry(target, {
+                'id': f"reasoning-{_optional_text(payload.get('id')) or line_number}",
+                'role': 'assistant',
+                'blocks': [{'type': 'reasoning', 'text': '\n\n'.join(summary_parts)}],
+                'timestamp': timestamp,
+            })
+            continue
+        if payload_type in {'function_call', 'tool_search_call', 'local_shell_call', 'custom_tool_call'}:
+            arguments = payload.get('arguments')
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except Exception:
+                    pass
+            target = current_turn(create=False)
+            if target is None:
+                continue
+            append_entry(target, {
+                'id': f"call-{_optional_text(payload.get('id')) or line_number}",
+                'role': 'assistant',
+                'blocks': [{
+                    'type': 'tool_call',
+                    'name': _optional_text(payload.get('name')) or payload_type,
+                    'call_id': _optional_text(payload.get('call_id')) or '',
+                    'input': arguments if arguments is not None else payload.get('input'),
+                }],
+                'timestamp': timestamp,
+            })
+            continue
+        if payload_type in {'function_call_output', 'tool_search_output', 'custom_tool_call_output'}:
+            output = payload.get('output')
+            if isinstance(output, (dict, list)):
+                try:
+                    output_text = json.dumps(output, ensure_ascii=False)
+                except Exception:
+                    output_text = str(output)
+            else:
+                output_text = str(output or '')
+            if payload_type == 'tool_search_output':
+                tool_names = [
+                    _optional_text(_map(tool).get('name')) or _optional_text(_map(tool).get('type'))
+                    for tool in _iterable(payload.get('tools'))
+                ]
+                output_text = '\n'.join(name for name in tool_names if name)
+            target = current_turn(create=False)
+            if target is None:
+                continue
+            append_entry(target, {
+                'id': f"result-{_optional_text(payload.get('id')) or line_number}",
+                'role': 'tool',
+                'blocks': [{
+                    'type': 'tool_result',
+                    'name': _optional_text(payload.get('name')) or '',
+                    'call_id': _optional_text(payload.get('call_id')) or '',
+                    'text': output_text,
+                    'is_error': str(payload.get('status') or '') == 'failed',
+                }],
+                'timestamp': timestamp,
+            })
+            continue
+    return turn_by_key, threads
+
+
+def _codex_turn_public_payload(
+    turn: dict[str, object],
+    *,
+    session_id: str,
+    turn_index: int,
+    is_last: bool,
+    user_text: str = '',
+) -> dict[str, object] | None:
+    entries = turn.get('entries') or []
+    if turn.get('completed'):
+        status = 'completed'
+    elif is_last:
+        status = 'running'
+    else:
+        status = 'aborted'
+    public_entries: list[dict[str, object]] = []
+    user_text = user_text.strip()
+    if user_text:
+        public_entries.append({
+            'id': f'user-{session_id}-{turn_index}',
+            'role': 'user',
+            'blocks': [{'type': 'text', 'text': user_text}],
+        })
+    for entry in entries:
+        public_blocks: list[dict[str, object]] = []
+        for block in entry['blocks']:
+            if block['type'] == 'text':
+                text = str(block.get('text') or '').strip()
+                if text:
+                    public_blocks.append({'type': 'text', 'text': text})
+            elif block['type'] == 'reasoning':
+                text = str(block.get('text') or '').strip()
+                if text:
+                    public_blocks.append({'type': 'reasoning', 'text': text})
+            elif block['type'] == 'tool_call':
+                public_blocks.append({
+                    'type': 'tool_call',
+                    'name': block.get('name') or '',
+                    'call_id': block.get('call_id') or '',
+                    'input': block.get('input'),
+                })
+            elif block['type'] == 'tool_result':
+                public_blocks.append({
+                    'type': 'tool_result',
+                    'name': block.get('name') or '',
+                    'call_id': block.get('call_id') or '',
+                    'text': block.get('text') or '',
+                    'is_error': block.get('is_error') is True,
+                })
+        if not public_blocks:
+            continue
+        public_entry = {'id': entry['id'], 'role': entry['role'], 'blocks': public_blocks}
+        if entry.get('stop_reason'):
+            public_entry['stop_reason'] = entry['stop_reason']
+        public_entries.append(public_entry)
+    if not public_entries:
+        return None
+    return {
+        'schema_version': 1,
+        'session_id': session_id,
+        'turn_id': f'{session_id}-{turn_index}',
+        'status': status,
+        'entries': public_entries,
+        'transport': 'codex_rollout',
+    }
 
 
 def _codex_response_assistant_item_is_visible_with_event_items(

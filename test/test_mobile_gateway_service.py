@@ -374,6 +374,13 @@ class _FakeOmpCcbdClient(_FakeCcbdClient):
         return payload
 
 
+class _FakeAgyCcbdClient(_FakeCcbdClient):
+    def project_view(self, *, schema_version: int = 1) -> dict[str, object]:
+        payload = super().project_view(schema_version=schema_version)
+        payload['view']['agents'][0]['provider'] = 'agy'
+        return payload
+
+
 class _FakeActivityCcbdClient(_FakeCcbdClient):
     def project_view(self, *, schema_version: int = 1) -> dict[str, object]:
         payload = super().project_view(schema_version=schema_version)
@@ -2681,11 +2688,23 @@ def test_agent_conversation_prefers_pi_native_transcript_and_refreshes_cache(
     ]
     assert items[0]['sent_at'] == '2026-06-25T12:00:01.000Z'
     assert items[1]['completed_at'] == '2026-06-25T12:00:02.000Z'
+    first_turn = items[1]['native_turn']
+    assert first_turn['schema_version'] == 1
+    reasoning_block = first_turn['entries'][0]['blocks'][0]
+    assert reasoning_block == {'type': 'reasoning', 'text': 'hidden pi thinking'}
+    tool_call_block = first_turn['entries'][0]['blocks'][2]
+    assert tool_call_block['type'] == 'tool_call'
+    assert tool_call_block['name'] == 'bash'
+    assert tool_call_block['call_id'] == 'call-hidden'
+    assert tool_call_block['input'] == {'command': 'hidden tool command'}
+    second_turn = items[3]['native_turn']
+    roles = [entry['role'] for entry in second_turn['entries']]
+    assert roles == ['assistant', 'tool', 'assistant']
+    tool_result_block = second_turn['entries'][1]['blocks'][0]
+    assert tool_result_block['type'] == 'tool_result'
+    assert tool_result_block['text'] == 'hidden tool result'
     public_json = json.dumps(payload)
     for hidden in (
-        'hidden pi thinking',
-        'hidden tool command',
-        'hidden tool result',
         'inactive branch question',
         'inactive branch answer',
         'wrong project history',
@@ -2824,7 +2843,9 @@ def test_agent_conversation_reads_omp_collab_snapshot(tmp_path: Path, monkeypatc
         assert items[1]['native_turn']['status'] == 'unknown'
         assert 'completed_at' not in items[1]
     else:
-        assert 'native_turn' not in items[1]
+        assert items[1]['native_turn']['entries'][0]['blocks'][0] == {
+            'type': 'reasoning', 'text': 'hidden omp thinking',
+        }
         assert items[1]['completed_at'] == '2026-09-06T12:00:03.000Z'
 
 def test_agent_conversation_does_not_fallback_for_pi_without_native_transcript(
@@ -3108,6 +3129,268 @@ def test_agent_conversation_discovers_claude_native_transcript_from_projects_roo
     assert 'stale fallback output' not in json.dumps(payload)
 
 
+def test_agent_conversation_projects_claude_tools_into_native_turn(tmp_path: Path) -> None:
+    project_root = tmp_path / 'repo'
+    _write_claude_transcript(
+        project_root,
+        agent='mobile',
+        session_id='claude-session-tools',
+        records=[
+            {
+                'uuid': 'user-1',
+                'timestamp': '2026-06-25T12:00:00.000Z',
+                'type': 'user',
+                'message': {
+                    'role': 'user',
+                    'content': [{'type': 'text', 'text': 'fix the failing test'}],
+                },
+            },
+            {
+                'uuid': 'assistant-t0',
+                'timestamp': '2026-06-25T12:00:01.000Z',
+                'type': 'assistant',
+                'apiBlockIndex': 0,
+                'message': {
+                    'id': 'msg_1',
+                    'role': 'assistant',
+                    'stop_reason': 'tool_use',
+                    'content': [{'type': 'thinking', 'text': 'private chain of thought'}],
+                },
+            },
+            {
+                'uuid': 'assistant-t1',
+                'timestamp': '2026-06-25T12:00:02.000Z',
+                'type': 'assistant',
+                'apiBlockIndex': 1,
+                'message': {
+                    'id': 'msg_1',
+                    'role': 'assistant',
+                    'stop_reason': 'tool_use',
+                    'content': [{'type': 'text', 'text': 'Let me read the test file'}],
+                },
+            },
+            {
+                'uuid': 'assistant-t2',
+                'timestamp': '2026-06-25T12:00:03.000Z',
+                'type': 'assistant',
+                'apiBlockIndex': 2,
+                'message': {
+                    'id': 'msg_1',
+                    'role': 'assistant',
+                    'stop_reason': 'tool_use',
+                    'content': [
+                        {
+                            'type': 'tool_use',
+                            'id': 'call-read-1',
+                            'name': 'Read',
+                            'input': {'file_path': 'test_app.py'},
+                        }
+                    ],
+                },
+            },
+            {
+                'uuid': 'result-1',
+                'timestamp': '2026-06-25T12:00:04.000Z',
+                'type': 'user',
+                'message': {
+                    'role': 'user',
+                    'content': [
+                        {
+                            'type': 'tool_result',
+                            'tool_use_id': 'call-read-1',
+                            'content': 'def test_app(): pass',
+                        }
+                    ],
+                },
+            },
+            {
+                'uuid': 'assistant-q',
+                'timestamp': '2026-06-25T12:00:05.000Z',
+                'type': 'assistant',
+                'apiBlockIndex': 0,
+                'message': {
+                    'id': 'msg_2',
+                    'role': 'assistant',
+                    'stop_reason': 'tool_use',
+                    'content': [
+                        {
+                            'type': 'tool_use',
+                            'id': 'call-ask-2',
+                            'name': 'AskUserQuestion',
+                            'input': {'question': 'Fix it or revert the change?'},
+                        }
+                    ],
+                },
+            },
+            {
+                'uuid': 'result-2',
+                'timestamp': '2026-06-25T12:00:06.000Z',
+                'type': 'user',
+                'message': {
+                    'role': 'user',
+                    'content': [
+                        {
+                            'type': 'tool_result',
+                            'tool_use_id': 'call-ask-2',
+                            'content': [{'type': 'text', 'text': 'Fix it'}],
+                        }
+                    ],
+                },
+            },
+            {
+                'uuid': 'assistant-final',
+                'timestamp': '2026-06-25T12:00:07.000Z',
+                'type': 'assistant',
+                'apiBlockIndex': 0,
+                'message': {
+                    'id': 'msg_3',
+                    'role': 'assistant',
+                    'stop_reason': 'end_turn',
+                    'content': [{'type': 'text', 'text': 'Fixed the test'}],
+                },
+            },
+        ],
+    )
+
+    service = _service(
+        _FakeClaudeCcbdClient(),
+        project_root=project_root,
+        mobile_dir=tmp_path / 'mobile',
+    )
+    pairing = service.create_pairing_payload(
+        gateway_url='http://127.0.0.1:8787',
+        scopes=('view',),
+    )
+    _, claim = service.dispatch_post(
+        '/v1/pairing/claim',
+        {'pairing_code': str(pairing['pairing_code'])},
+    )
+
+    status, payload = service.dispatch_get(
+        '/v1/projects/proj-demo/agents/mobile/conversation?namespace_epoch=4&limit=20',
+        {'Authorization': f'Bearer {claim["device_token"]}'},
+    )
+
+    assert status == 200
+    items = payload['conversation']['items']
+    assert [(item['kind'], item['source']) for item in items] == [
+        ('user_message', 'provider_native/claude'),
+        ('agent_reply', 'provider_native/claude'),
+    ]
+    reply = items[1]
+    turn = reply['native_turn']
+    assert turn['status'] == 'completed'
+    assert turn['schema_version'] == 1
+    roles = [entry['role'] for entry in turn['entries']]
+    assert roles == ['assistant', 'tool', 'assistant', 'tool', 'assistant']
+    assistant_blocks = turn['entries'][0]['blocks']
+    assert assistant_blocks[0] == {'type': 'text', 'text': 'Let me read the test file'}
+    tool_call = assistant_blocks[1]
+    assert tool_call['type'] == 'tool_call'
+    assert tool_call['name'] == 'Read'
+    assert tool_call['call_id'] == 'call-read-1'
+    assert tool_call['input'] == {'file_path': 'test_app.py'}
+    result = turn['entries'][1]['blocks'][0]
+    assert result['type'] == 'tool_result'
+    assert result['call_id'] == 'call-read-1'
+    assert result['text'] == 'def test_app(): pass'
+    assert result['is_error'] is False
+    question = turn['entries'][2]['blocks'][0]
+    assert question['name'] == 'AskUserQuestion'
+    assert question['input'] == {'question': 'Fix it or revert the change?'}
+    answer = turn['entries'][3]['blocks'][0]
+    assert answer['text'] == 'Fix it'
+    assert turn['entries'][4]['blocks'][0]['text'] == 'Fixed the test'
+    assert turn['entries'][4].get('stop_reason') == 'end_turn'
+    user_turn = items[0]['native_turn']
+    assert user_turn['entries'][0]['role'] == 'user'
+    assert user_turn['entries'][0]['blocks'][0]['text'] == 'fix the failing test'
+    public_json = json.dumps(payload)
+    assert 'private chain of thought' not in public_json
+    assert 'thinking' not in public_json
+
+
+def test_agent_conversation_marks_interrupted_and_running_claude_turns(tmp_path: Path) -> None:
+    project_root = tmp_path / 'repo'
+    _write_claude_transcript(
+        project_root,
+        agent='mobile',
+        session_id='claude-session-status',
+        records=[
+            {
+                'uuid': 'user-1',
+                'timestamp': '2026-06-25T12:00:00.000Z',
+                'type': 'user',
+                'message': {
+                    'role': 'user',
+                    'content': [{'type': 'text', 'text': 'first prompt'}],
+                },
+            },
+            {
+                'uuid': 'assistant-1',
+                'timestamp': '2026-06-25T12:00:01.000Z',
+                'type': 'assistant',
+                'message': {
+                    'id': 'msg_1',
+                    'role': 'assistant',
+                    'stop_reason': 'tool_use',
+                    'content': [
+                        {'type': 'tool_use', 'id': 'c1', 'name': 'Bash', 'input': {'command': 'ls'}}
+                    ],
+                },
+            },
+            {
+                'uuid': 'user-2',
+                'timestamp': '2026-06-25T12:00:02.000Z',
+                'type': 'user',
+                'message': {
+                    'role': 'user',
+                    'content': [{'type': 'text', 'text': 'second prompt'}],
+                },
+            },
+            {
+                'uuid': 'assistant-2',
+                'timestamp': '2026-06-25T12:00:03.000Z',
+                'type': 'assistant',
+                'message': {
+                    'id': 'msg_2',
+                    'role': 'assistant',
+                    'stop_reason': 'tool_use',
+                    'content': [
+                        {'type': 'tool_use', 'id': 'c2', 'name': 'Read', 'input': {'file_path': 'x'}}
+                    ],
+                },
+            },
+        ],
+    )
+
+    service = _service(
+        _FakeClaudeCcbdClient(),
+        project_root=project_root,
+        mobile_dir=tmp_path / 'mobile',
+    )
+    pairing = service.create_pairing_payload(
+        gateway_url='http://127.0.0.1:8787',
+        scopes=('view',),
+    )
+    _, claim = service.dispatch_post(
+        '/v1/pairing/claim',
+        {'pairing_code': str(pairing['pairing_code'])},
+    )
+
+    status, payload = service.dispatch_get(
+        '/v1/projects/proj-demo/agents/mobile/conversation?namespace_epoch=4&limit=20',
+        {'Authorization': f'Bearer {claim["device_token"]}'},
+    )
+
+    assert status == 200
+    items = payload['conversation']['items']
+    replies = [item for item in items if item['kind'] == 'agent_reply']
+    assert len(replies) == 2
+    assert replies[0]['native_turn']['status'] == 'aborted'
+    assert replies[1]['native_turn']['status'] == 'running'
+
+
 def test_agent_conversation_does_not_use_terminal_history_for_claude_without_native_transcript(
     tmp_path: Path,
 ) -> None:
@@ -3152,6 +3435,330 @@ def test_agent_conversation_does_not_use_terminal_history_for_claude_without_nat
     assert all('tmux_scrollback' not in str(item.get('source')) for item in items)
     assert items == []
     assert 'stale tmux fallback output' not in json.dumps(payload)
+
+
+def test_agent_conversation_projects_codex_tools_into_native_turn(tmp_path: Path) -> None:
+    project_root = tmp_path / 'repo'
+    _write_codex_rollout(
+        project_root,
+        agent='mobile',
+        thread_id='thread-tools',
+        records=[
+            {
+                'timestamp': '2026-06-25T12:00:00.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'message',
+                    'role': 'user',
+                    'id': 'msg_user_1',
+                    'content': [{'type': 'input_text', 'text': 'fix the failing test'}],
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:01.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'reasoning',
+                    'id': 'rs_1',
+                    'summary': [{'type': 'summary_text', 'text': 'Need to inspect the test file'}],
+                    'encrypted_content': 'PRIVATE-ENCRYPTED-BLOB',
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:02.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'function_call',
+                    'id': 'fc_1',
+                    'name': 'exec_command',
+                    'call_id': 'call-shell-1',
+                    'arguments': json.dumps({'cmd': 'cat test_app.py'}),
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:03.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'function_call_output',
+                    'id': 'fco_1',
+                    'call_id': 'call-shell-1',
+                    'output': 'def test_app(): pass',
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:04.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'id': 'msg_asst_1',
+                    'content': [{'type': 'output_text', 'text': 'Fixed the test'}],
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:05.000Z',
+                'type': 'event_msg',
+                'payload': {'type': 'task_complete'},
+            },
+        ],
+    )
+
+    service = _service(
+        _FakeCcbdClient(),
+        project_root=project_root,
+        mobile_dir=tmp_path / 'mobile',
+    )
+    pairing = service.create_pairing_payload(
+        gateway_url='http://127.0.0.1:8787',
+        scopes=('view',),
+    )
+    _, claim = service.dispatch_post(
+        '/v1/pairing/claim',
+        {'pairing_code': str(pairing['pairing_code'])},
+    )
+
+    status, payload = service.dispatch_get(
+        '/v1/projects/proj-demo/agents/mobile/conversation?namespace_epoch=4&limit=20',
+        {'Authorization': f'Bearer {claim["device_token"]}'},
+    )
+
+    assert status == 200
+    items = payload['conversation']['items']
+    assert [(item['kind'], item['source']) for item in items] == [
+        ('user_message', 'provider_native/codex'),
+        ('agent_reply', 'provider_native/codex'),
+    ]
+    reply = items[1]
+    turn = reply['native_turn']
+    assert turn['status'] == 'completed'
+    assert turn['schema_version'] == 1
+    roles = [entry['role'] for entry in turn['entries']]
+    assert roles == ['assistant', 'assistant', 'tool', 'assistant']
+    reasoning_block = turn['entries'][0]['blocks'][0]
+    assert reasoning_block == {
+        'type': 'reasoning',
+        'text': 'Need to inspect the test file',
+    }
+    tool_call = turn['entries'][1]['blocks'][0]
+    assert tool_call['type'] == 'tool_call'
+    assert tool_call['name'] == 'exec_command'
+    assert tool_call['call_id'] == 'call-shell-1'
+    assert tool_call['input'] == {'cmd': 'cat test_app.py'}
+    result = turn['entries'][2]['blocks'][0]
+    assert result['type'] == 'tool_result'
+    assert result['call_id'] == 'call-shell-1'
+    assert result['text'] == 'def test_app(): pass'
+    assert result['is_error'] is False
+    assert turn['entries'][3]['blocks'][0]['text'] == 'Fixed the test'
+    user_turn = items[0]['native_turn']
+    assert [entry['role'] for entry in user_turn['entries']] == ['user']
+    assert user_turn['entries'][0]['blocks'][0]['text'] == 'fix the failing test'
+    public_json = json.dumps(payload)
+    assert 'PRIVATE-ENCRYPTED-BLOB' not in public_json
+    assert 'encrypted_content' not in public_json
+
+
+def test_agent_conversation_marks_running_and_aborted_codex_turns(tmp_path: Path) -> None:
+    project_root = tmp_path / 'repo'
+    _write_codex_rollout(
+        project_root,
+        agent='mobile',
+        thread_id='thread-status',
+        records=[
+            {
+                'timestamp': '2026-06-25T12:00:00.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'message',
+                    'role': 'user',
+                    'id': 'msg_user_1',
+                    'content': [{'type': 'input_text', 'text': 'first prompt'}],
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:01.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'id': 'msg_asst_1',
+                    'content': [{'type': 'output_text', 'text': 'partial answer'}],
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:02.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'message',
+                    'role': 'user',
+                    'id': 'msg_user_2',
+                    'content': [{'type': 'input_text', 'text': 'second prompt'}],
+                },
+            },
+            {
+                'timestamp': '2026-06-25T12:00:03.000Z',
+                'type': 'response_item',
+                'payload': {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'id': 'msg_asst_2',
+                    'content': [{'type': 'output_text', 'text': 'still working'}],
+                },
+            },
+        ],
+    )
+
+    service = _service(
+        _FakeCcbdClient(),
+        project_root=project_root,
+        mobile_dir=tmp_path / 'mobile',
+    )
+    pairing = service.create_pairing_payload(
+        gateway_url='http://127.0.0.1:8787',
+        scopes=('view',),
+    )
+    _, claim = service.dispatch_post(
+        '/v1/pairing/claim',
+        {'pairing_code': str(pairing['pairing_code'])},
+    )
+
+    status, payload = service.dispatch_get(
+        '/v1/projects/proj-demo/agents/mobile/conversation?namespace_epoch=4&limit=20',
+        {'Authorization': f'Bearer {claim["device_token"]}'},
+    )
+
+    assert status == 200
+    items = payload['conversation']['items']
+    replies = [item for item in items if item['kind'] == 'agent_reply']
+    assert len(replies) == 2
+    assert replies[0]['native_turn']['status'] == 'aborted'
+    assert replies[1]['native_turn']['status'] == 'running'
+
+
+def test_agent_conversation_projects_agy_tools_into_native_turn(tmp_path: Path) -> None:
+    project_root = tmp_path / 'repo'
+    logs_dir = (
+        project_root / '.ccb' / 'agents' / 'mobile' / 'provider-runtime' / 'agy'
+        / 'home' / '.gemini' / 'antigravity-cli' / 'brain'
+        / 'conv-1' / '.system_generated' / 'logs'
+    )
+    logs_dir.mkdir(parents=True)
+    records = [
+        {
+            'step_index': 0,
+            'source': 'USER_EXPLICIT',
+            'type': 'USER_INPUT',
+            'status': 'DONE',
+            'created_at': '2026-06-25T12:00:00Z',
+            'content': (
+                '<USER_REQUEST>\n'
+                'fix the flaky test\n'
+                '</USER_REQUEST>\n'
+                '<ADDITIONAL_METADATA>\n'
+                'The current local time is: 2026-06-25T20:00:00+08:00.\n'
+                '</ADDITIONAL_METADATA>'
+            ),
+        },
+        {
+            'step_index': 1,
+            'source': 'MODEL',
+            'type': 'PLANNER_RESPONSE',
+            'status': 'DONE',
+            'created_at': '2026-06-25T12:00:01Z',
+            'thinking': 'Need to look at the test first',
+            'content': None,
+            'tool_calls': [
+                {
+                    'name': 'run_command',
+                    'args': {'CommandLine': 'cat tests/test_flaky.py', 'Cwd': '/repo'},
+                }
+            ],
+        },
+        {
+            'step_index': 2,
+            'source': 'MODEL',
+            'type': 'GENERIC',
+            'status': 'DONE',
+            'created_at': '2026-06-25T12:00:02Z',
+            'content': (
+                'Created At: 2026-06-25T20:00:02+08:00\n'
+                'Completed At: 2026-06-25T20:00:02+08:00\n'
+                '\n'
+                'The command exited with code 0.\n'
+                'Output:\n'
+                'def test_flaky(): assert retry()\r\n'
+            ),
+        },
+        {
+            'step_index': 3,
+            'source': 'SYSTEM',
+            'type': 'ERROR_MESSAGE',
+            'status': 'DONE',
+            'created_at': '2026-06-25T12:00:03Z',
+            'error': 'API error (attempt 1): transient blip',
+        },
+        {
+            'step_index': 4,
+            'source': 'MODEL',
+            'type': 'PLANNER_RESPONSE',
+            'status': 'DONE',
+            'created_at': '2026-06-25T12:00:04Z',
+            'content': 'The test is fixed by retrying twice.',
+        },
+    ]
+    (logs_dir / 'transcript.jsonl').write_text(
+        ''.join(f'{json.dumps(record)}\n' for record in records),
+        encoding='utf-8',
+    )
+
+    service = _service(
+        _FakeAgyCcbdClient(),
+        project_root=project_root,
+        mobile_dir=tmp_path / 'mobile',
+    )
+    pairing = service.create_pairing_payload(
+        gateway_url='http://127.0.0.1:8787',
+        scopes=('view',),
+    )
+    _, claim = service.dispatch_post(
+        '/v1/pairing/claim',
+        {'pairing_code': str(pairing['pairing_code'])},
+    )
+
+    status, payload = service.dispatch_get(
+        '/v1/projects/proj-demo/agents/mobile/conversation?namespace_epoch=4&limit=20',
+        {'Authorization': f'Bearer {claim["device_token"]}'},
+    )
+
+    assert status == 200
+    items = payload['conversation']['items']
+    assert [(item['kind'], item['source']) for item in items] == [
+        ('user_message', 'provider_native/agy'),
+        ('agent_reply', 'provider_native/agy'),
+    ]
+    assert items[0]['body'] == 'fix the flaky test'
+    assert items[1]['body'] == 'The test is fixed by retrying twice.'
+    turn = items[1]['native_turn']
+    assert turn['schema_version'] == 1
+    assert turn['status'] == 'completed'
+    roles = [entry['role'] for entry in turn['entries']]
+    assert roles == ['assistant', 'tool', 'assistant']
+    planner_blocks = turn['entries'][0]['blocks']
+    assert planner_blocks[0] == {'type': 'reasoning', 'text': 'Need to look at the test first'}
+    tool_call = planner_blocks[1]
+    assert tool_call['type'] == 'tool_call'
+    assert tool_call['name'] == 'run_command'
+    assert tool_call['call_id'] == 'agy-1-0'
+    assert tool_call['input'] == {'CommandLine': 'cat tests/test_flaky.py', 'Cwd': '/repo'}
+    result = turn['entries'][1]['blocks'][0]
+    assert result['type'] == 'tool_result'
+    assert result['call_id'] == 'agy-1-0'
+    assert result['text'] == 'def test_flaky(): assert retry()'
+    assert result['is_error'] is False
+    public_json = json.dumps(payload)
+    assert 'transient blip' not in public_json
+    assert 'USER_SETTINGS_CHANGE' not in public_json
+    assert 'ADDITIONAL_METADATA' not in public_json
 
 
 def test_agent_conversation_groups_consecutive_codex_native_agent_messages(
