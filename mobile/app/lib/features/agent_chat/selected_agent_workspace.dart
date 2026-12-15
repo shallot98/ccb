@@ -58,6 +58,7 @@ class SelectedAgentWorkspace extends StatefulWidget {
     this.sendDisabledReason,
     this.refreshToken = 0,
     this.controller,
+    this.onSlashCommandSubmitted,
   });
 
   final MobileCcbRepository repository;
@@ -76,6 +77,7 @@ class SelectedAgentWorkspace extends StatefulWidget {
   final String? sendDisabledReason;
   final int refreshToken;
   final SelectedAgentWorkspaceController? controller;
+  final VoidCallback? onSlashCommandSubmitted;
 
   @override
   State<SelectedAgentWorkspace> createState() => _SelectedAgentWorkspaceState();
@@ -614,6 +616,7 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
     final controller = _draftController(agent.name);
     final body = controller.text;
     final attachments = _draftAttachments(agent.name);
+    var slashCommandDelivered = false;
     await _messageSubmitCoordinator.send(
       agent: agent,
       body: body,
@@ -631,6 +634,11 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
         widget.onProjectActivity?.call();
       },
       onDeliveryUpdated: (replacement) {
+        if (replacement.state == CcbConversationDeliveryState.sent &&
+            attachments.isEmpty &&
+            isSlashCommandMessageBody(body)) {
+          slashCommandDelivered = true;
+        }
         _handleMessageDeliveryUpdated(
           agent: agent,
           body: body,
@@ -641,6 +649,9 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
     );
     // A successful pane write retains the single placeholder until an
     // invalidation-driven authoritative snapshot reconciles the turn.
+    if (slashCommandDelivered && mounted) {
+      widget.onSlashCommandSubmitted?.call();
+    }
   }
 
   Future<void> _sendPaneKey(
@@ -966,6 +977,7 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
 
   Future<void> _retryMessage(CcbConversationItem item) async {
     final agent = widget.view.agentByName(item.agentName);
+    var slashCommandDelivered = false;
     await _messageSubmitCoordinator.retry(
       item: item,
       view: widget.view,
@@ -982,6 +994,11 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
         if (agent == null) {
           return;
         }
+        if (replacement.state == CcbConversationDeliveryState.sent &&
+            item.attachments.isEmpty &&
+            isSlashCommandMessageBody(item.body)) {
+          slashCommandDelivered = true;
+        }
         _handleMessageDeliveryUpdated(
           agent: agent,
           body: item.body,
@@ -990,6 +1007,9 @@ class _SelectedAgentWorkspaceState extends State<SelectedAgentWorkspace>
         );
       },
     );
+    if (slashCommandDelivered && mounted) {
+      widget.onSlashCommandSubmitted?.call();
+    }
   }
 
   void _deleteFailedMessage(CcbConversationItem item) {

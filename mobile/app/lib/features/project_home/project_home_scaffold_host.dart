@@ -453,6 +453,8 @@ class _ProjectHomeMobileChatScaffoldHostState
                               sendEnabled: widget.sendEnabled,
                               sendDisabledReason: widget.sendDisabledReason,
                               refreshToken: widget.conversationRefreshToken,
+                              onSlashCommandSubmitted:
+                                  _handleSlashCommandSubmitted,
                             ),
                           ),
                         ),
@@ -485,6 +487,13 @@ class _ProjectHomeMobileChatScaffoldHostState
       ),
     );
     return CcbWorkspaceBackground(terminal: _terminalMode, child: scaffold);
+  }
+
+  void _handleSlashCommandSubmitted() {
+    if (_terminalMode) {
+      return;
+    }
+    _showTerminal();
   }
 
   void _showTerminal() {
@@ -1054,6 +1063,9 @@ class ProjectHomeWideScaffoldHost extends StatelessWidget {
                               sendEnabled: sendEnabled,
                               sendDisabledReason: sendDisabledReason,
                               refreshToken: conversationRefreshToken,
+                              onSlashCommandSubmitted: selectedAgent == null
+                                  ? null
+                                  : () => onOpenTerminal(selectedAgent!.name),
                             ),
                     ),
                   ],

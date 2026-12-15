@@ -389,6 +389,48 @@ void main() {
       expect(find.text('preserved draft'), findsOneWidget);
     });
 
+    testWidgets('mobile slash command submit opens the native terminal', (
+      tester,
+    ) async {
+      final view = _view(mobileQueueDepth: 0);
+      final terminalTransport = RecordingTerminalTransport();
+
+      await _pump(
+        tester,
+        ProjectHomeMobileChatScaffoldHost(
+          view: view,
+          selectedAgent: view.agentByName('mobile'),
+          repository: RecordingGatewayRepository(),
+          terminalTransport: terminalTransport,
+          usePaneInputForMessages: true,
+          mobileAgentsCollapsed: false,
+          onBack: () {},
+          onOpenConnectionDetails: () {},
+          onCollapseAgents: () {},
+          onExpandAgents: () {},
+          onWindowSelected: (_) {},
+          onAgentSelected: (_) {},
+          onRefreshView: () async => null,
+          onTimelineScrollDirectionChanged: (_) {},
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('agent-message-composer')),
+        '/model',
+      );
+      await tester.tap(find.byKey(const ValueKey('agent-message-send-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('ccb-live-terminal-view')),
+        findsOneWidget,
+      );
+      expect(terminalTransport.requests.length, greaterThanOrEqualTo(2));
+      expect(terminalTransport.requests.first.target.agent, 'mobile');
+      expect(terminalTransport.requests.last.target.agent, 'mobile');
+    });
+
     testWidgets(
       'mobile terminal collapses project chrome on entry and scroll',
       (tester) async {

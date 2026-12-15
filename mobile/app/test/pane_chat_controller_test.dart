@@ -31,6 +31,50 @@ void main() {
     expect(session.closed, isTrue);
   });
 
+  test('types slash commands as native keys before enter', () async {
+    final view = CcbProjectView.fromProjectViewPayload(demoProjectViewFixture);
+    final agent = view.agentByName('mobile')!;
+    final transport = _RecordingTerminalTransport();
+    final controller = PaneChatController(
+      transport: transport,
+      slashCommandKeyDelay: Duration.zero,
+      slashCommandSubmitDelay: Duration.zero,
+    );
+
+    await controller.send(agent: agent, view: view, body: '/model');
+
+    final session = transport.sessions.single;
+    expect(session.pasted, isEmpty);
+    expect(
+      session.written.map((bytes) => utf8.decode(bytes)).join(),
+      '/model\r',
+    );
+
+    await controller.dispose();
+  });
+
+  test('pastes only slash command arguments after typing the command', () async {
+    final view = CcbProjectView.fromProjectViewPayload(demoProjectViewFixture);
+    final agent = view.agentByName('mobile')!;
+    final transport = _RecordingTerminalTransport();
+    final controller = PaneChatController(
+      transport: transport,
+      slashCommandKeyDelay: Duration.zero,
+      slashCommandSubmitDelay: Duration.zero,
+    );
+
+    await controller.send(agent: agent, view: view, body: '/model opus');
+
+    final session = transport.sessions.single;
+    expect(session.pasted, ['opus']);
+    expect(
+      session.written.map((bytes) => utf8.decode(bytes)).join(),
+      '/model \r',
+    );
+
+    await controller.dispose();
+  });
+
   test('emits selected-agent output and error notices', () async {
     final view = CcbProjectView.fromProjectViewPayload(demoProjectViewFixture);
     final agent = view.agentByName('mobile')!;

@@ -13,9 +13,11 @@ import pytest
 
 from mobile_gateway.terminal import (
     HostTerminalManager,
+    PaneMessageTarget,
     TerminalAttachTarget,
     TerminalGeometry,
     TmuxTerminalSession,
+    send_tmux_pane_message,
     _capture_tmux_pane_window_state,
     _fit_terminal_snapshot,
     _send_tmux_terminal_bytes,
@@ -116,6 +118,69 @@ def _target(*, include_history: bool = True) -> TerminalAttachTarget:
         target_summary={'project_id': 'proj-test', 'agent': 'lead', 'pane_id': '%42'},
         include_history=include_history,
     )
+
+
+def _pane_target() -> PaneMessageTarget:
+    return PaneMessageTarget(
+        project_id='proj-test',
+        namespace_epoch=1,
+        agent='lead',
+        window='main',
+        pane_id='%42',
+        socket_path='/tmp/ccb-test/tmux.sock',
+        session_name='ccb-test',
+    )
+
+
+def test_terminal_session_paste_slash_command_leaves_tui_settle_gap(monkeypatch) -> None:
+    calls: list[list[str]] = []
+    sleeps: list[float] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        return SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+
+    monkeypatch.setattr('mobile_gateway.terminal.subprocess.run', fake_run)
+    monkeypatch.setattr('mobile_gateway.terminal.time.sleep', sleeps.append)
+
+    session = TmuxTerminalSession(_target())
+    session.paste('/model')
+    session.paste('ordinary prompt')
+
+    assert calls == [
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', '-l', '/model'],
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', '-l', 'ordinary prompt'],
+    ]
+    assert sleeps == [0.3]
+
+
+def test_pane_message_sender_waits_between_slash_command_and_enter(monkeypatch) -> None:
+    calls: list[list[str]] = []
+    sleeps: list[float] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        return SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+
+    monkeypatch.setattr('mobile_gateway.terminal.subprocess.run', fake_run)
+    monkeypatch.setattr('mobile_gateway.terminal.time.sleep', sleeps.append)
+    monkeypatch.setattr(
+        'mobile_gateway.terminal.resolve_tmux_binary',
+        lambda *args, **kwargs: 'tmux',
+    )
+
+    send_tmux_pane_message(_pane_target(), '/compact')
+    send_tmux_pane_message(_pane_target(), 'ordinary prompt')
+
+    assert calls == [
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', 'C-u'],
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', '-l', '/compact'],
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', 'Enter'],
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', 'C-u'],
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', '-l', 'ordinary prompt'],
+        ['tmux', '-S', '/tmp/ccb-test/tmux.sock', 'send-keys', '-t', '%42', 'Enter'],
+    ]
+    assert sleeps == [0.3]
 
 
 def test_terminal_output_command_captures_selected_pane_not_session() -> None:

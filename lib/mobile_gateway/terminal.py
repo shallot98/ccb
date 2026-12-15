@@ -16,7 +16,18 @@ from typing import Mapping
 MOBILE_TERMINAL_INITIAL_HISTORY_LINES = 1000
 MOBILE_TERMINAL_GEOMETRY_REFRESH_SECONDS = 0.75
 HOST_TERMINAL_MAX_SESSIONS = 6
+SLASH_COMMAND_SETTLE_SECONDS = 0.3
 _HOST_TERMINAL_SLOT_RE = re.compile(r'^shell-([1-9][0-9]*)$')
+
+
+def _is_slash_command_text(text: str) -> bool:
+    stripped = str(text or '').strip()
+    if len(stripped) < 2 or not stripped.startswith('/') or stripped.startswith('//'):
+        return False
+    if '\n' in stripped or '\r' in stripped:
+        return False
+    token = stripped.split(None, 1)[0]
+    return len(token) > 1
 
 
 @dataclass(frozen=True)
@@ -343,6 +354,12 @@ def send_tmux_pane_message(target: PaneMessageTarget, text: str) -> dict[str, ob
     message = str(text or '')
     _tmux_run(target, ['send-keys', '-t', target.pane_id, 'C-u'])
     _tmux_run(target, ['send-keys', '-t', target.pane_id, '-l', message])
+    if _is_slash_command_text(message):
+        # Agent TUIs open interactive selectors for slash commands. Literal
+        # tmux input returns before the TUI finishes consuming the command,
+        # so an immediate Enter can be swallowed or applied to the wrong
+        # surface. Give the TUI a short settle gap before submitting.
+        time.sleep(SLASH_COMMAND_SETTLE_SECONDS)
     _tmux_run(target, ['send-keys', '-t', target.pane_id, 'Enter'])
     return {
         'project_id': target.project_id,
@@ -538,7 +555,13 @@ class TmuxTerminalSession:
 
     def paste(self, text: str) -> None:
         if self.target.pane_id:
-            _send_tmux_terminal_literal(self.target, str(text or ''))
+            literal = str(text or '')
+            _send_tmux_terminal_literal(self.target, literal)
+            if _is_slash_command_text(literal):
+                # Slash commands open interactive TUI selectors. Hold the
+                # websocket write pipeline briefly so a follow-up Enter write
+                # cannot race ahead of the TUI consuming the command text.
+                time.sleep(SLASH_COMMAND_SETTLE_SECONDS)
             return
         self.write(str(text).encode('utf-8'))
 

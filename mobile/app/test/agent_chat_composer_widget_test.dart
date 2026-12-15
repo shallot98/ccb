@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -2076,7 +2077,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agent-message-send-button')));
     await tester.pumpAndSettle();
 
-    expect(terminalTransport.sessions.single.pasted, ['/clear']);
+    expect(terminalTransport.sessions.single.pasted, isEmpty);
+    expect(
+      terminalTransport.sessions.single.written
+          .map((bytes) => utf8.decode(bytes))
+          .join(),
+      '/clear\r',
+    );
     expect(
       find.byKey(const ValueKey('conversation-working-status-text')),
       findsNothing,
@@ -2970,12 +2977,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.submittedMessages, isEmpty);
-    expect(terminalTransport.sessions.single.pasted, ['/status']);
-    expect(terminalTransport.sessions.single.written, [
-      [13],
-    ]);
+    expect(
+      terminalTransport.requests.length,
+      greaterThanOrEqualTo(2),
+      reason: 'slash command delivery also opens the live terminal view',
+    );
+    final inputSession = terminalTransport.sessions.first;
+    expect(inputSession.pasted, isEmpty);
+    expect(
+      inputSession.written.map((bytes) => utf8.decode(bytes)).join(),
+      '/status\r',
+    );
     expect(repository.conversationCalls, isNotEmpty);
     expect(repository.terminalHistoryCalls, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('return-to-agent-chat-button')));
+    await tester.pumpAndSettle();
     expect(find.text('Credits remaining: 42%'), findsOneWidget);
   });
 
@@ -3027,13 +3044,18 @@ void main() {
     expect(find.byKey(const ValueKey('agent-queue-button')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('agent-queue-button')));
     await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
 
     expect(repository.submittedMessages, isEmpty);
     expect(terminalTransport.requests, hasLength(1));
-    expect(terminalTransport.sessions.single.pasted, ['/queue draft before tab']);
-    expect(terminalTransport.sessions.single.written, [
-      [13],
-    ]);
+    expect(terminalTransport.sessions.single.pasted, ['draft before tab']);
+    expect(
+      terminalTransport.sessions.single.written
+          .map((bytes) => utf8.decode(bytes))
+          .join(),
+      '/queue \r',
+    );
     expect(find.text('draft before tab'), findsOneWidget);
     expect(
       tester

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../../models/ccb_agent.dart';
 import '../../models/ccb_project_view.dart';
 import '../../transport/terminal_transport.dart';
+import 'agent_submission_semantics.dart';
 
 enum PaneChatEventKind { output, notice }
 
@@ -44,11 +45,17 @@ class PaneChatController {
   PaneChatController({
     required TerminalTransport transport,
     Duration operationTimeout = const Duration(seconds: 8),
+    Duration slashCommandKeyDelay = const Duration(milliseconds: 20),
+    Duration slashCommandSubmitDelay = const Duration(milliseconds: 250),
   }) : _transport = transport,
-       _operationTimeout = operationTimeout;
+       _operationTimeout = operationTimeout,
+       _slashCommandKeyDelay = slashCommandKeyDelay,
+       _slashCommandSubmitDelay = slashCommandSubmitDelay;
 
   final TerminalTransport _transport;
   final Duration _operationTimeout;
+  final Duration _slashCommandKeyDelay;
+  final Duration _slashCommandSubmitDelay;
   final _events = StreamController<PaneChatEvent>.broadcast();
   final _sessions = <String, TerminalSession>{};
   final _outputStreams = <String, StreamSubscription<Uint8List>>{};
@@ -106,7 +113,11 @@ class PaneChatController {
     }
     try {
       try {
-        await session.paste(body).timeout(_operationTimeout);
+        if (isSlashCommandMessageBody(body)) {
+          await _sendSlashCommandBody(session, body);
+        } else {
+          await session.paste(body).timeout(_operationTimeout);
+        }
       } catch (error) {
         throw PaneChatSendException(
           stage: PaneChatSendFailureStage.paste,
@@ -129,6 +140,31 @@ class PaneChatController {
       }
       _discardSession(agent.name, session);
       rethrow;
+    }
+  }
+
+  Future<void> _sendSlashCommandBody(
+    TerminalSession session,
+    String body,
+  ) async {
+    final match = RegExp(r'^(/\S+)(\s*)([\s\S]*)$').firstMatch(body);
+    final command = match?.group(1) ?? body;
+    final separator = match?.group(2) ?? '';
+    final arguments = match?.group(3) ?? '';
+    final typed = '$command$separator';
+    for (final rune in typed.runes) {
+      await session
+          .writeBytes(utf8.encode(String.fromCharCode(rune)))
+          .timeout(_operationTimeout);
+      if (_slashCommandKeyDelay > Duration.zero) {
+        await Future<void>.delayed(_slashCommandKeyDelay);
+      }
+    }
+    if (arguments.isNotEmpty) {
+      await session.paste(arguments).timeout(_operationTimeout);
+    }
+    if (_slashCommandSubmitDelay > Duration.zero) {
+      await Future<void>.delayed(_slashCommandSubmitDelay);
     }
   }
 
