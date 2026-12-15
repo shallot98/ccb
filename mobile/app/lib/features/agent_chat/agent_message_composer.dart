@@ -7,10 +7,12 @@ import 'package:flutter/services.dart';
 import '../../l10n/ccb_mobile_localizations.dart';
 import '../../app/ios_theme.dart';
 import '../../models/ccb_conversation_item.dart';
+import 'slash_command_catalog.dart';
 
 class AgentMessageComposer extends StatefulWidget {
   const AgentMessageComposer({
     required this.agentName,
+    this.agentProvider = '',
     required this.controller,
     this.focusNode,
     required this.isSending,
@@ -32,6 +34,7 @@ class AgentMessageComposer extends StatefulWidget {
   });
 
   final String agentName;
+  final String agentProvider;
   final TextEditingController controller;
   final FocusNode? focusNode;
   final bool isSending;
@@ -64,6 +67,7 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
   void initState() {
     super.initState();
     _effectiveFocusNode.addListener(_handleFocusChanged);
+    widget.controller.addListener(_handleDraftChanged);
   }
 
   @override
@@ -79,11 +83,16 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
       _ownedFocusNode = null;
     }
     _effectiveFocusNode.addListener(_handleFocusChanged);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleDraftChanged);
+      widget.controller.addListener(_handleDraftChanged);
+    }
   }
 
   @override
   void dispose() {
     widget.focusNode?.removeListener(_handleFocusChanged);
+    widget.controller.removeListener(_handleDraftChanged);
     _ownedFocusNode
       ?..removeListener(_handleFocusChanged)
       ..dispose();
@@ -94,6 +103,36 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
     if (mounted) {
       setState(() {});
     }
+  }
+
+  void _handleDraftChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  List<SlashCommandEntry> get _slashSuggestions {
+    final query = slashCommandQuery(widget.controller.text);
+    if (query == null) {
+      return const [];
+    }
+    return filterSlashCommands(
+      slashCommandsForProvider(widget.agentProvider),
+      query,
+    );
+  }
+
+  void _applySlashCommand(SlashCommandEntry entry) {
+    final text = widget.controller.text;
+    final firstLineEnd = text.indexOf('\n');
+    final remainder = firstLineEnd < 0 ? '' : text.substring(firstLineEnd);
+    final replacement = remainder.isEmpty
+        ? '${entry.command} '
+        : '${entry.command}$remainder';
+    widget.controller.value = TextEditingValue(
+      text: replacement,
+      selection: TextSelection.collapsed(offset: replacement.length),
+    );
   }
 
   @override
@@ -180,6 +219,11 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_slashSuggestions.isNotEmpty)
+              _SlashCommandPanel(
+                suggestions: _slashSuggestions,
+                onSelected: _applySlashCommand,
+              ),
             if (widget.draftAttachments.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -449,6 +493,80 @@ class _AgentMessageComposerState extends State<AgentMessageComposer> {
 
 class _SendMessageIntent extends Intent {
   const _SendMessageIntent();
+}
+
+class _SlashCommandPanel extends StatelessWidget {
+  const _SlashCommandPanel({
+    required this.suggestions,
+    required this.onSelected,
+  });
+
+  final List<SlashCommandEntry> suggestions;
+  final ValueChanged<SlashCommandEntry> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final chinese = CcbMobileLocalizations.of(context).isChinese;
+    return Padding(
+      key: const ValueKey('agent-slash-command-panel'),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 216),
+        decoration: BoxDecoration(
+          color: usesIosWorkspace
+              ? colorScheme.surfaceContainerHigh
+              : colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(usesIosWorkspace ? 14 : 8),
+          border: usesIosWorkspace
+              ? null
+              : Border.all(color: colorScheme.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListView.builder(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          itemCount: suggestions.length,
+          itemBuilder: (context, index) {
+            final entry = suggestions[index];
+            return InkWell(
+              key: ValueKey('agent-slash-command-${entry.command}'),
+              onTap: () => onSelected(entry),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      entry.command,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        entry.description(chinese: chinese),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 class _DraftAttachmentPreview extends StatelessWidget {

@@ -32,7 +32,9 @@ void main() {
     expect(markdownTheme.h2?.color, colorScheme.secondary);
     expect(markdownTheme.h3?.color, colorScheme.tertiary);
     expect(styleSheet.link?.color, colorScheme.secondary);
-    expect(markdownTheme.inlineCode.color, colorScheme.tertiary);
+    expect(markdownTheme.inlineCode.color, colorScheme.onSurfaceVariant);
+    expect(markdownTheme.inlineCode.backgroundColor, isNotNull);
+    expect(markdownTheme.inlineCode.borderColor, isNotNull);
     expect(styleSheet.codeBlock?.backgroundColor, isNotNull);
     expect(styleSheet.blockQuote?.barColor, colorScheme.secondary);
     expect(styleSheet.blockQuote?.backgroundColor, isNotNull);

@@ -207,6 +207,7 @@ class SelectedAgentWorkspaceView extends StatelessWidget {
         const SizedBox(height: 6),
         AgentMessageComposer(
           agentName: model.agent.name,
+          agentProvider: model.agent.provider,
           showQueueButton: model.agent.provider == 'codex',
           controller: draftController,
           focusNode: draftFocusNode,

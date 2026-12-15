@@ -36,9 +36,15 @@ GptMarkdownThemeData ccbMarkdownTheme(BuildContext context) {
     linkHoverColor: colorScheme.secondary,
     autoAddDividerLineAfterH1: false,
     inlineCode: InlineCodeStyle(
-      color: colorScheme.tertiary,
-      fontFamily: 'monospace',
-      backgroundColor: codeBackground,
+      color: colorScheme.onSurfaceVariant,
+      backgroundColor: colorScheme.onSurface.withValues(
+        alpha: colorScheme.brightness == Brightness.dark ? 0.10 : 0.05,
+      ),
+      borderColor: colorScheme.onSurface.withValues(
+        alpha: colorScheme.brightness == Brightness.dark ? 0.22 : 0.14,
+      ),
+      borderRadius: const Radius.circular(5),
+      fontSizeFactor: 0.92,
     ),
     styleSheet: GptMarkdownStyleSheet(
       blockSpacing: 10,

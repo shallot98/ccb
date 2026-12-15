@@ -205,13 +205,8 @@ def compose_claude_runtime_status(
     job_running: bool,
     pane_status: ClaudePaneStatus | None = None,
 ) -> ClaudeRuntimeStatus:
-    if pane_status is not None and pane_status.state in {
-        *PANE_ACTIVE_STATES,
-        "waiting_for_user",
-        "api_error",
-        "failed",
-        "pane_dead",
-    }:
+    # Failure evidence is never painted over.
+    if pane_status is not None and pane_status.state == "pane_dead":
         return ClaudeRuntimeStatus(
             pane_status.state,
             pane_status.reason,
@@ -228,9 +223,9 @@ def compose_claude_runtime_status(
     if activity_status is not None and activity_status.state in {"api_error", "failed"}:
         return _runtime_from_activity(activity_status, session_status, pane_status)
 
-    if pane_status is not None and pane_status.state == "free":
+    if pane_status is not None and pane_status.state in {"api_error", "failed"}:
         return ClaudeRuntimeStatus(
-            "free",
+            pane_status.state,
             pane_status.reason,
             "pane",
             activity_status.activity_state if activity_status is not None else None,
@@ -242,8 +237,44 @@ def compose_claude_runtime_status(
             notes=pane_status.notes,
         )
 
+    # Hook evidence is turn-authoritative: Stop fires exactly at turn end and
+    # prompt/tool events fire exactly at turn progress. The pane repaint is a
+    # visual artifact whose idle prompt stays visible (and whose interrupt
+    # hint truncates at narrow widths) while a turn is still running, so
+    # positive hook or session evidence must outrank a pane "free" reading;
+    # hook idle must outrank a spinner frozen in scrollback.
+    if activity_status is not None and activity_status.state == "free":
+        return _runtime_from_activity(activity_status, session_status, pane_status)
+
+    if activity_status is not None and activity_status.state in {"working", "tool_running"}:
+        return _runtime_from_activity(activity_status, session_status, pane_status)
+
+    if session_status is not None and session_status.state in {"working", "tool_running"}:
+        return _runtime_from_session(
+            session_status,
+            activity_status=activity_status,
+            pane_status=pane_status,
+        )
+
     if activity_status is not None and activity_status.state == "waiting_for_user":
         return _runtime_from_activity(activity_status, session_status, pane_status)
+
+    if pane_status is not None and pane_status.state in {
+        *PANE_ACTIVE_STATES,
+        "waiting_for_user",
+    }:
+        return ClaudeRuntimeStatus(
+            pane_status.state,
+            pane_status.reason,
+            "pane",
+            activity_status.activity_state if activity_status is not None else None,
+            activity_status.activity_reason if activity_status is not None else None,
+            session_status.state if session_status is not None else None,
+            session_status.reason if session_status is not None else None,
+            pane_status.state,
+            pane_status.reason,
+            notes=pane_status.notes,
+        )
 
     if (
         activity_status is not None
@@ -259,6 +290,20 @@ def compose_claude_runtime_status(
 
     if activity_status is not None:
         return _runtime_from_activity(activity_status, session_status, pane_status)
+
+    if pane_status is not None and pane_status.state == "free":
+        return ClaudeRuntimeStatus(
+            "free",
+            pane_status.reason,
+            "pane",
+            None,
+            None,
+            session_status.state if session_status is not None else None,
+            session_status.reason if session_status is not None else None,
+            pane_status.state,
+            pane_status.reason,
+            notes=pane_status.notes,
+        )
 
     if session_status is not None and session_status.state != "unknown":
         return _runtime_from_session(

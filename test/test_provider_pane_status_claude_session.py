@@ -199,14 +199,15 @@ def test_claude_runtime_status_uses_pane_active_over_idle_activity() -> None:
 
     status = compose_claude_runtime_status(activity, session, job_running=False, pane_status=pane)
 
-    assert status.state == "tool_running"
-    assert status.reason == "claude_pane_tool_running"
-    assert status.source == "pane"
+    # Stop hook evidence is turn-authoritative: a spinner or tool line frozen
+    # in scrollback must not resurrect a finished turn.
+    assert status.state == "free"
+    assert status.source == "activity"
     assert status.activity_state == "idle"
     assert status.pane_state == "tool_running"
 
 
-def test_claude_runtime_status_uses_idle_prompt_over_stale_active_activity() -> None:
+def test_claude_runtime_status_prefers_fresh_active_activity_over_idle_prompt() -> None:
     activity = claude_activity_status(
         SimpleNamespace(
             state="active",
@@ -225,10 +226,38 @@ def test_claude_runtime_status_uses_idle_prompt_over_stale_active_activity() -> 
         pane_status=pane,
     )
 
+    # The idle prompt stays visible while a turn is still running, so fresh
+    # hook evidence outranks the pane repaint.
+    assert status.state == "tool_running"
+    assert status.source == "activity"
+    assert status.activity_state == "active"
+    assert status.pane_state == "free"
+
+
+def test_claude_runtime_status_uses_idle_prompt_over_stale_active_activity() -> None:
+    activity = claude_activity_status(
+        SimpleNamespace(
+            state="active",
+            reason="provider_PreToolUse",
+            event_name="PreToolUse",
+            updated_at="2026-07-01T00:00:00Z",
+            diagnostics={"tool_name": "Bash"},
+        ),
+        now="2026-07-01T00:03:01Z",
+    )
+    session = read_claude_session_status(None)
+    pane = parse_claude_pane_status("Finished previous task\n\n❯\n")
+
+    status = compose_claude_runtime_status(
+        activity,
+        session,
+        job_running=False,
+        pane_status=pane,
+    )
+
     assert status.state == "free"
     assert status.reason == "claude_pane_idle_prompt"
     assert status.source == "pane"
-    assert status.activity_state == "active"
     assert status.pane_state == "free"
 
 
@@ -259,9 +288,10 @@ def test_claude_runtime_status_uses_real_footer_idle_prompt_over_notification() 
     )
 
     assert pane.state == "free"
-    assert status.state == "free"
-    assert status.reason == "claude_pane_idle_prompt"
-    assert status.source == "pane"
+    # A pending permission/input request must stay visible until hook evidence
+    # shows the user actually answered it; the idle prompt repaint is not proof.
+    assert status.state == "waiting_for_user"
+    assert status.source == "activity"
     assert status.activity_state == "pending"
 
 
@@ -308,8 +338,9 @@ def test_claude_runtime_status_treats_terminal_summary_with_prompt_as_free() -> 
 
     status = compose_claude_runtime_status(activity, session, job_running=False, pane_status=pane)
 
-    assert status.state == "free"
-    assert status.reason == "claude_pane_idle_prompt"
-    assert status.source == "pane"
+    # A past-tense summary line plus the persistent input box is exactly what
+    # a running turn looks like in the repaint, so fresh hook evidence wins.
+    assert status.state == "tool_running"
+    assert status.source == "activity"
     assert status.pane_state == "free"
     assert status.pane_reason == "claude_pane_idle_prompt"

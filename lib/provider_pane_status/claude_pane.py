@@ -11,7 +11,7 @@ CLAUDE_TOOL_RUNNING_RE = re.compile(
     re.IGNORECASE,
 )
 CLAUDE_SPINNER_RE = re.compile(
-    r"^\s*[^\w\s]\s+.+\((?:\d+\s*h\s*)?(?:\d+\s*m\s*)?\d+\s*s\b.*(?:tokens?|thought)",
+    r"^\s*[^\w\s]\s+\S*ing…",
     re.IGNORECASE,
 )
 CLAUDE_THOUGHT_RAN_RE = re.compile(
@@ -23,7 +23,9 @@ CLAUDE_VERB_FOR_RE = re.compile(
     re.IGNORECASE,
 )
 CLAUDE_IDLE_PROMPT_RE = re.compile(r"^\s*❯(?:\s|$)")
-CLAUDE_INTERRUPT_HINT_RE = re.compile(r"\besc\s+to\s+interrupt\b", re.IGNORECASE)
+# The footer truncates the hint at narrow widths ("esc to inte…"), so match
+# the stable prefix instead of the full word.
+CLAUDE_INTERRUPT_HINT_RE = re.compile(r"\besc\s+to\s+in", re.IGNORECASE)
 SCHEDULED_TASK_MARKERS = (
     "running scheduled task",
     "shell still running",
@@ -114,11 +116,15 @@ def parse_claude_pane_status(
         else recent_lines[-20:]
     )
     recent = " ".join(line.strip() for line in evidence_lines).lower()
+    # Spinner lines are transient repaint artifacts: a live spinner only ever
+    # appears within a few rows of the status footer, while matching text in
+    # scrollback is frozen history from an already-finished turn.
+    bottom_lines = recent_lines[-6:]
 
-    if _last_tool_running_index(recent_lines) >= 0:
+    if any(CLAUDE_TOOL_RUNNING_RE.search(line) for line in bottom_lines):
         return ClaudePaneStatus("tool_running", "claude_pane_tool_running", ("tool_running_line",))
 
-    if _last_spinner_index(recent_lines) >= 0:
+    if any(CLAUDE_SPINNER_RE.search(line) for line in bottom_lines):
         return ClaudePaneStatus("working", "claude_pane_spinner_active", ("spinner_line",))
 
     matches = _matched(SCHEDULED_TASK_MARKERS, recent)
